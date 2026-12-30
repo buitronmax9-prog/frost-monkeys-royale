@@ -1,5 +1,6 @@
 // World: terrain, props, airship and all collision (one signed-distance function).
 import * as THREE from './three.module.min.js';
+import { L, surfaceMaterial } from './surface.js';
 
 export const V = (x = 0, y = 0, z = 0) => new THREE.Vector3(x, y, z);
 export const clamp = (v, a, b) => Math.max(a, Math.min(b, v));
@@ -10,10 +11,30 @@ export const srand = () => { seed = (seed * 16807) % 2147483647; return seed / 2
 const rr = (a, b) => a + srand() * (b - a);
 
 /* ---------- geometry builder: merges many shapes into one mesh ---------- */
+const SURF = new Map(); // which surface each paint colour is made of
+for (const [l, cs] of [[L.wood, [0x9a5f3c, 0x74442d, 0xb9794c, 0x7a4a30, 0x8d6246, 0xc98d5c, 0x9a6238, 0xa9713f, 0x8a4f33, 0xc4483a, 0x3fa7d6, 0xf7b733, 0xe8503a, 0x8a5c3a]], [L.bark, [0x6b4a3a]], [L.snow, [0xf3f8ff, 0xe4f1fd, 0xd3e7f9, 0xc4def4, 0xa9cdea, 0x9ac3e3, 0xe3f2fc, 0xc9e4f7]], [L.rock, [0x7887a0]], [L.concrete, [0x7d8697, 0xf0ead8, 0x5c6b84]], [L.ice, [0x7fd4f5, 0xa7b9ff, 0x9fe0f7, 0x6fd6ff]], [L.needles, [0x4a9a78, 0x3f8a6c]], [L.fabric, [0x2f6fa8, 0xf7f3e6]], [L.plain, [0xffe59a, 0x8fb6d8, 0x7da5c9, 0x6c93b8]]]) for (const c of cs) SURF.set(c, l);
 export class Builder {
-  constructor() { this.p = []; this.n = []; this.c = []; this.t = []; this.i = []; }
+  constructor(layer) { this.p = []; this.n = []; this.c = []; this.t = []; this.i = []; this.x = []; this.layer = layer; }
+  // texture coordinates in metres, with u along the longest side so wood grain runs the right way
+  texture(geo, m, color, layer) {
+    const pos = geo.attributes.position, nor = geo.attributes.normal, uv = geo.attributes.uv, e = m.elements, s = [Math.hypot(e[0], e[1], e[2]), Math.hypot(e[4], e[5], e[6]), Math.hypot(e[8], e[9], e[10])], T = geo.type, ou = Math.random() * 8, ov = Math.floor(Math.random() * 4) / 4;
+    const v = V(), a = V(), b = V(), c = V(); let ax = 0;
+    for (let k = 0; k < pos.count; k++) {
+      const l = layer ?? this.layer ?? SURF.get(typeof color === 'function' ? color(pos.getX(k), pos.getY(k), pos.getZ(k)) : color) ?? L.metal; v.fromBufferAttribute(pos, k); const q = [v.x * s[0], v.y * s[1], v.z * s[2]]; let u, w;
+      const round = uv && geo.index && /Cylinder|Cone/.test(T), n = [nor.getX(k), nor.getY(k), nor.getZ(k)];
+      if (round && Math.abs(n[1]) < 0.95) { u = q[1]; w = uv.getX(k) * Math.max(0.25, Math.round(6.283 * s[0] * 4) / 4); }
+      else if (uv && geo.index && /Sphere|Torus|Tube/.test(T)) { u = uv.getX(k) * 6.283 * s[0]; w = uv.getY(k) * 3.14 * (T[0] === 'S' ? s[1] : s[0] * 0.5); }
+      else {
+        if (geo.index || T === 'BoxGeometry') ax = n.map(Math.abs).reduce((p, z, i, r) => z > r[p] ? i : p, 0);
+        else if (k % 3 === 0) { a.fromBufferAttribute(pos, k); b.fromBufferAttribute(pos, k + 1).sub(a); c.fromBufferAttribute(pos, k + 2).sub(a); b.cross(c); const r = [b.x / s[0], b.y / s[1], b.z / s[2]].map(Math.abs); ax = r[0] > r[1] && r[0] > r[2] ? 0 : r[1] > r[2] ? 1 : 2; }
+        let [i, j] = ax === 0 ? [1, 2] : ax === 1 ? [0, 2] : [0, 1]; if (T === 'BoxGeometry' ? s[j] > s[i] : ax === 1) [i, j] = [j, i]; u = q[i]; w = q[j] + (T === 'BoxGeometry' ? s[j] / 2 : 0);
+      }
+      this.x.push(u + ou, w + ov, l);
+    }
+  }
   // color: hex, or function(x,y,z in local space) returning hex. tint 1 = takes the per-instance color.
-  add(geo, m, color, tint = 0, jitter = 0) {
+  add(geo, m, color, tint = 0, jitter = 0, layer) {
+    this.texture(geo, m, color, layer);
     const pos = geo.attributes.position, nor = geo.attributes.normal, base = this.p.length / 3;
     const v = V(), n = V(), nm = new THREE.Matrix3().getNormalMatrix(m), col = new THREE.Color();
     const j = 1 + (srand() - 0.5) * jitter;
@@ -30,7 +51,7 @@ export class Builder {
   }
   addRaw(g) { // a geometry that already has color and aTint
     const base = this.p.length / 3, a = g.attributes;
-    for (const [k, key] of [['position', 'p'], ['normal', 'n'], ['color', 'c'], ['aTint', 't']]) for (const x of a[k].array) this[key].push(x);
+    for (const [k, key] of [['aTex', 'x'], ['position', 'p'], ['normal', 'n'], ['color', 'c'], ['aTint', 't']]) for (const x of a[k].array) this[key].push(x);
     for (const k of g.index.array) this.i.push(base + k);
     return this;
   }
@@ -40,6 +61,7 @@ export class Builder {
     g.setAttribute('normal', new THREE.Float32BufferAttribute(this.n, 3));
     g.setAttribute('color', new THREE.Float32BufferAttribute(this.c, 3));
     g.setAttribute('aTint', new THREE.Float32BufferAttribute(this.t, 1));
+    g.setAttribute('aTex', new THREE.Float32BufferAttribute(this.x, 3));
     g.setIndex(this.i); return g;
   }
 }
@@ -220,7 +242,7 @@ function pine(x, z, h) {
   const L = 3, y0 = y + h * 0.28;
   for (let k = 0; k < L; k++) {
     const R = h * (0.27 - k * 0.06), hh = h * 0.3, yy = y0 + k * h * 0.19;
-    C(x, yy, z, R, hh, k % 2 ? 0x2f7566 : 0x28685c, { rt: R * 0.12, seg: 8 });
+    C(x, yy, z, R, hh, k % 2 ? 0x4a9a78 : 0x3f8a6c, { rt: R * 0.12, seg: 8 });
     chunkAt(x, z).add(cylGeo(0.12, 8), M(x, yy + hh * 0.68, z, R * 0.66, hh * 0.72, R * 0.66, 0, srand() * 3), SNOW);
   }
 }
@@ -288,7 +310,7 @@ crate(-82, 74);
   const x = 95, z = -65, y = 1.2, red = 0xb63b35, rz = 0.14, o = { rz };
   B(x, y + 1.6, z, 6, 3.6, 18, red, o); B(x, y + 2, z - 10.6, 4, 3.2, 4.5, red, o); B(x, y + 2.4, z - 13.4, 2, 2.8, 3, 0xa33530, o);
   for (const s of [-1, 1]) B(x + s * 2.9 - 0.5, y + 4 + s * 0.4, z, 0.25, 1, 18, 0xf0ead8, o);
-  B(x - 0.6, y + 5, z + 4, 4, 3.4, 5, 0xf0ead8, { ...o, snow: true }); B(x - 0.9, y + 7.4, z + 4, 2.8, 1.8, 3, 0x3d5a80, { ...o, snow: true });
+  B(x - 0.6, y + 5, z + 4, 4, 3.4, 5, 0xf0ead8, { ...o, snow: true }); B(x - 0.9, y + 7.4, z + 4, 2.8, 1.8, 3, 0x35506e, { ...o, snow: true });
   B(x - 0.6, y + 8, z - 4, 0.45, 9, 0.45, 0x74442d, o); B(x - 0.9, y + 9.6, z - 4, 0.3, 0.3, 7, 0x74442d, o);
   loot(x - 0.4, y + 4.4, z - 2); loot(x - 0.4, y + 4.5, z - 8); crate(x + 5, z + 2); crate(x - 6, z - 8);
   for (let i = 0; i < 9; i++) { const a = i * 0.7 + 0.3, d = rr(17, 32); crystal(x + Math.cos(a) * d, y - 0.4, z + Math.sin(a) * d, rr(0.7, 1.5), rr(1.4, 4.5)); }
@@ -358,7 +380,7 @@ for (let i = 0; i < 40; i++) { const a = srand() * 6.283, d = 40 + srand() * 110
 /* ---------- airship (the spawn room) ---------- */
 export const SHIP = V(0, 150, 78), CAB = { w: 9, l: 20, h: 4.2 };
 const shipB = new Builder(), sx = SHIP.x, sy = SHIP.y, sz = SHIP.z, T = { to: shipB };
-const wood = 0xb9794c, dk = 0x7a4a30, brass = 0xf0b445, cloth = 0x2f6fa8;
+const wood = 0xb9794c, dk = 0x7a4a30, brass = 0xbf9440, cloth = 0x3a5f86;
 const sb = (x, y, z, a, b, c, col, o) => B(sx + x, sy + y, sz + z, a, b, c, col, { to: shipB, ...o });
 for (const s of [-1, 1]) {
   sb(s * 4.65, 0.45, 0, 0.3, 1.3, 20.4, wood); sb(s * 4.65, 3.75, 0, 0.3, 1.1, 20.4, wood);
@@ -373,7 +395,7 @@ sb(0, 1.8, 14.3, 5.6, 4.6, 0.2, 0x8fb6d8); sb(0, -0.12, 12.2, 5, 0.22, 4.2, 0xa9
 addPrim(boxDist(sx, sy + 1.8, sz + 10, 2.5, 2, 0.06, new THREE.Quaternion()), sx - 2.5, sy, sz + 9.9, sx + 2.5, sy + 3.8, sz + 10.1); // mirror glass
 sb(-3.3, 1.95, -10, 3, 4.6, 0.3, wood); sb(3.3, 1.95, -10, 3, 4.6, 0.3, wood); sb(0, 3.75, -10, 3.8, 1.1, 0.3, wood); // door wall
 sb(0, -0.2, -12, 4.2, 0.3, 4, dk); for (const s of [-1, 1]) sb(s * 2.05, 0.02, -12, 0.14, 0.2, 4, brass);               // jump deck
-C(sx - 2.6, sy, sz + 4.6, 0.34, 4.2, dk, T); C(sx + 2.9, sy, sz - 1, 0.34, 4.2, dk, T);                            // climbing logs
+C(sx - 2.6, sy, sz + 4.6, 0.34, 4.2, dk, T); C(sx + 2.9, sy, sz + 7.8, 0.34, 4.2, dk, T);                            // climbing logs
 sb(-3, 2.3, 7, 3, 0.2, 5, dk); sb(3.4, 0.45, 5.4, 1.5, 1.1, 1.5, 0x3fa7d6); sb(3.5, 1.4, 5.5, 1, 0.8, 1, 0xf7b733); sb(3.5, 0.3, -6.8, 1.3, 0.8, 1.3, 0xe8503a);
 for (const z of [-4.5, -2.5, 1.2, 3]) { shipB.add(cylGeo(1, 8), M(sx, sy + 3.1, sz + z, 0.07, 8.8, 0.07, 0, 0, Math.PI / 2), brass); addPrim(boxDist(sx, sy + 3.1, sz + z, 4.4, 0.07, 0.07, new THREE.Quaternion()), sx - 4.4, sy + 3, sz + z - 0.1, sx + 4.4, sy + 3.2, sz + z + 0.1); }
 // envelope with painted panels, fins, engines
@@ -391,12 +413,27 @@ export const buckets = FURS.map((c, i) => {
   C(p.x, p.y - 0.3, p.z, 0.25, 0.42, 0x9fb2c9, { to: shipB, rt: 0.3, seg: 10, col: false }); C(p.x, p.y + 0.1, p.z, 0.27, 0.05, c, { to: shipB, seg: 10, col: false }); return { p, c };
 });
 sb(-4.05, 0.72, -1.9, 0.9, 0.2, 9.7, dk);
+// the shop: a wall of slots, and a desk with a taped square, a screen stand and a buy button
+export const SHOP = { slots: [], box: V(sx + 3.72, sy + 0.665, sz + 0.35), buy: V(sx + 3.6, sy + 0.7, sz + 1.12), screen: V(sx + 4.02, sy + 1.12, sz + 1.32), rows: [] };
+for (const y of [0.5, 1.05]) { sb(4.15, y - 0.025, -3.42, 0.55, 0.05, 3.9, wood); SHOP.rows.push(V(sx + 3.865, sy + y - 0.035, sz - 3.42)); for (let i = 0; i < 4; i++) SHOP.slots.push(V(sx + 4.04, sy + y, sz - 4.85 + i * 0.95)); }
+sb(4.15, 1.62, -3.42, 0.55, 0.05, 3.9, wood); sb(4.15, 0.24, -3.42, 0.5, 0.48, 3.9, dk); sb(4.4, 1.05, -3.42, 0.04, 1.15, 3.9, dk);
+for (let i = 0; i <= 4; i++) sb(4.15, 1.05, -5.35 + i * 0.965, 0.52, 1.15, 0.045, wood);
+sb(3.9, 0.625, 0.85, 1.1, 0.07, 2.1, 0x8a5c3a); for (const [x, z] of [[3.45, -0.1], [3.45, 1.8], [4.35, -0.1], [4.35, 1.8]]) sb(x, 0.3, z, 0.09, 0.6, 0.09, dk); sb(4.05, 0.72, 1.32, 0.1, 0.2, 0.1, 0x3d4a63); sb(3.6, 0.675, 1.12, 0.2, 0.05, 0.2, 0x3d4a63);
 export const BUTTON = V(sx + 2.6, sy + 1.12, sz - 8.2);
 C(BUTTON.x, sy, BUTTON.z, 0.42, 0.95, 0x3d4a63, { to: shipB, seg: 10 });
 
+/* ---------- chests: the only place weapons come from ---------- */
+export const chestSpots = [];
+for (const s of [...crateSpots.map(c => V(c.x, c.y + 0.9, c.z)), ...lootSpots.filter((_, i) => i % 5 < 3)]) {
+  let y = s.y + 0.2; for (let k = 0; k < 60 && sdf(s.x, y, s.z) > 0.03; k++) y -= Math.max(0.02, sdf(s.x, y, s.z) * 0.8);
+  if (chestSpots.some(c => c.p.distanceTo(V(s.x, y, s.z)) < 6) || sdf(s.x, y + 0.62, s.z) < 0.42) continue;
+  let a = 0, best = -9; for (let k = 0; k < 8; k++) { const t = k * 0.785, d = sdf(s.x + Math.sin(t) * 1.3, y + 0.7, s.z + Math.cos(t) * 1.3) + sdf(s.x + Math.sin(t) * 0.8, y + 0.7, s.z + Math.cos(t) * 0.8); if (d > best + 0.05) { best = d; a = t; } } // face the open side
+  const q = new THREE.Quaternion().setFromAxisAngle(V(0, 1, 0), a), p = V(s.x, y - 0.04, s.z); chestSpots.push({ p, a }); addPrim(boxDist(p.x, p.y + 0.3, p.z, 0.46, 0.33, 0.3, q), p.x - 0.6, p.y, p.z - 0.6, p.x + 0.6, p.y + 0.65, p.z + 0.6);
+}
+
 /* ---------- turn it all into meshes ---------- */
 export function buildWorld(scene) {
-  const mat = new THREE.MeshLambertMaterial({ vertexColors: true, flatShading: true }), out = {};
+  const mat = surfaceMaterial({ flatShading: true }), out = {};
   for (const b of chunks.values()) { const m = new THREE.Mesh(b.build(), mat); m.matrixAutoUpdate = false; scene.add(m); }
   scene.add(new THREE.Mesh(shipB.build(), mat));
   const dyn = (sx_, sy_, sz_, x, y, z, c) => { const m = new THREE.Mesh(new Builder().add(G.box, M(0, 0, 0, sx_, sy_, sz_), c).build(), mat); m.position.set(sx + x, sy + y, sz + z); scene.add(m); return m; };
@@ -411,26 +448,26 @@ export function buildWorld(scene) {
 
   // terrain, with baked soft sun shadows and contact shading
   const sun = V(0.55, 0.62, 0.42).normalize(), snow = new THREE.Color(0xf6faff), rockC = new THREE.Color(0x71809b), ice = new THREE.Color(0x7cc7ea), beach = new THREE.Color(0xa9d3ea), shade = new THREE.Color(0x7f9fd6);
-  const cols = new Float32Array(H.length * 3), c = new THREE.Color();
+  const cols = new Float32Array(H.length * 3), mix = new Float32Array(H.length * 3), c = new THREE.Color();
   for (let k = 0; k <= N; k++) for (let i = 0; i <= N; i++) {
     const o = k * (N + 1) + i, x = i * CELL - HALF, z = k * CELL - HALF, h = H[o];
     if (h > -1) {
       const s = Math.hypot(heightAt(x + 1, z) - h, heightAt(x, z + 1) - h);
-      c.copy(snow).lerp(rockC, smooth(0.85, 1.35, s + noise(x / 4, z / 4) * 0.25)); if (h < 1) c.lerp(beach, smooth(1, 0, h));
+      mix[o * 3] = smooth(0.75, 1.3, s + noise(x / 4, z / 4) * 0.25); mix[o * 3 + 1] = iciness(x, z); c.copy(snow).lerp(rockC, smooth(0.85, 1.35, s + noise(x / 4, z / 4) * 0.25)); if (h < 1) c.lerp(beach, smooth(1, 0, h));
       c.lerp(ice, iciness(x, z) * (0.75 - noise(x / 5, z / 5) * 0.3));
       let l = 1; for (let t = 1; t < 26 && l > 0.02; t += 1.6) l = Math.min(l, clamp(4 * sdf(x + sun.x * t, h + 0.3 + sun.y * t, z + sun.z * t) / t + 0.1, 0, 1));
       const f = lerp(0.42, 1, l); c.multiply(new THREE.Color().copy(shade).lerp(new THREE.Color(1, 1, 1), f));
     } else c.set(0x5fa9cf);
     cols.set([c.r, c.g, c.b], o * 3);
   }
-  const TS = 20;
+  const TS = 20, ground = surfaceMaterial({ ground: true });
   for (let kk = 0; kk < N; kk += TS) for (let ii = 0; ii < N; ii += TS) {
-    const p = [], cc = [], idx = []; let max = -9;
-    for (let k = 0; k <= TS; k++) for (let i = 0; i <= TS; i++) { const o = (kk + k) * (N + 1) + ii + i; max = Math.max(max, H[o]); p.push((ii + i) * CELL - HALF, H[o], (kk + k) * CELL - HALF); cc.push(cols[o * 3], cols[o * 3 + 1], cols[o * 3 + 2]); }
+    const p = [], cc = [], tx = [], idx = []; let max = -9;
+    for (let k = 0; k <= TS; k++) for (let i = 0; i <= TS; i++) { const o = (kk + k) * (N + 1) + ii + i; max = Math.max(max, H[o]); p.push((ii + i) * CELL - HALF, H[o], (kk + k) * CELL - HALF); cc.push(cols[o * 3], cols[o * 3 + 1], cols[o * 3 + 2]); tx.push(mix[o * 3], mix[o * 3 + 1], 0); }
     if (max < -1) continue;
     for (let k = 0; k < TS; k++) for (let i = 0; i < TS; i++) { const a = k * (TS + 1) + i, b = a + 1, d = a + TS + 1; idx.push(a, d, b, b, d, d + 1); }
-    const g = new THREE.BufferGeometry(); g.setAttribute('position', new THREE.Float32BufferAttribute(p, 3)); g.setAttribute('color', new THREE.Float32BufferAttribute(cc, 3)); g.setIndex(idx); g.computeVertexNormals();
-    scene.add(new THREE.Mesh(g, new THREE.MeshLambertMaterial({ vertexColors: true })));
+    const g = new THREE.BufferGeometry(); g.setAttribute('position', new THREE.Float32BufferAttribute(p, 3)); g.setAttribute('color', new THREE.Float32BufferAttribute(cc, 3)); g.setAttribute('aTex', new THREE.Float32BufferAttribute(tx, 3)); g.setAttribute('aTint', new THREE.Float32BufferAttribute(new Float32Array(p.length / 3), 1)); g.setIndex(idx); g.computeVertexNormals();
+    scene.add(new THREE.Mesh(g, ground));
   }
   // sea, floes, icebergs
   const sea = new THREE.Mesh(new THREE.CircleGeometry(1400, 48), new THREE.MeshLambertMaterial({ color: 0x2b7fae })); sea.rotation.x = -Math.PI / 2; sea.position.y = -0.4; scene.add(sea);
@@ -451,8 +488,8 @@ export function buildWorld(scene) {
   // drifting clouds around the airship
   const cb = new Builder(); for (let i = 0; i < 5; i++) cb.add(G.ico, M((i - 2) * 5, Math.sin(i * 2) * 1.2, Math.cos(i * 3) * 2, 5 - Math.abs(i - 2), 2.6 - Math.abs(i - 2) * 0.5, 4), 0xffffff);
   out.clouds = new THREE.InstancedMesh(cb.build(), new THREE.MeshLambertMaterial({ color: 0xffffff, emissive: 0x8fa9c8, emissiveIntensity: 0.35 }), 22); out.clouds.frustumCulled = false; scene.add(out.clouds);
-  out.cloudAt = Array.from({ length: 22 }, (_, i) => { const a = i * 2.4, d = rr(45, 230); return V(sx + Math.cos(a) * d, rr(118, 190), sz + Math.sin(a) * d); });
-  scene.add(new THREE.HemisphereLight(0xcfe4ff, 0xa9b8dc, 2.15)); const dl = new THREE.DirectionalLight(0xffe2c0, 2.6); dl.position.copy(sun); scene.add(dl);
+  out.cloudAt = Array.from({ length: 22 }, (_, i) => { const a = i * 2.4, d = rr(45, 230); const x = Math.cos(a) * d; return V(sx + (Math.abs(x) < 38 ? (x < 0 ? -38 : 38) : x), rr(118, 190), sz + Math.sin(a) * d); });
+  scene.add(new THREE.HemisphereLight(0xcfe2fb, 0x9aa3b8, 2.3)); const dl = new THREE.DirectionalLight(0xffdfb8, 3.4); dl.position.copy(sun); scene.add(dl);
   scene.fog = new THREE.Fog(0xcfdeee, 130, 720);
   return out;
 }

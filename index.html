@@ -4,7 +4,7 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1">
 <title>Frost Monkeys Royale</title>
-<meta name="claude:search" content="A playable 3D battle royale game with arm-swinging monkeys on a snowy island. Players spawn in an airship, jump out, hold grip for a parachute, grab freeze guns and outlast 15 computer monkeys while a blizzard closes in. Runs on a computer, phone or VR headset. In the style of Gorilla Tag fan games.">
+<meta name="claude:search" content="A playable 3D battle royale game with arm-swinging monkeys on a snowy island. Players spawn in an airship, jump out, hold grip for a parachute, open chests for freeze guns, bombs and shields, buy hats with earned coins, and outlast 15 computer monkeys while a blizzard closes in. Runs on a computer, phone or VR headset. In the style of Gorilla Tag fan games.">
 <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Lilita+One&family=Nunito:wght@700;800&display=swap">
 <style>
 :root{color-scheme:light;--navy:#10294a;--red:#c23c28;--gold:#ffd23c}
@@ -49,7 +49,7 @@ button.second{background:var(--navy);box-shadow:0 5px 0 #071529}
 <div id="stage"></div>
 <div id="title">
   <h1>Frost Monkeys Royale</h1>
-  <p>Jump from the airship. Grab a freeze gun. Be the last monkey out of 16.</p>
+  <p>Jump from the airship. Open chests for freeze guns. Be the last monkey out of 16.</p>
   <div class="go"><button id="vr" hidden>Enter VR</button><button id="play">Play on this screen</button></div>
   <div id="keys"><b>WASD, mouse</b><span>Move, look</span><b>Space</b><span>Jump, hold against walls to climb</span><b>Hold Shift</b><span>Parachute, let go to close</span><b>Click, right click</b><span>Shoot, aim</span><b>E, Q, R, V</b><span>Use, swap, reload, see your monkey</span></div>
   <p id="vrnote">For VR, open the game in your headset's browser and an Enter VR button appears here.</p>
@@ -57,7 +57,7 @@ button.second{background:var(--navy);box-shadow:0 5px 0 #071529}
 </div>
 <div id="hud">
   <div id="hurt"></div><div id="feed"></div><canvas id="map"></canvas>
-  <div id="info"><div class="big"><span id="left"></span> left</div><div><span id="kills"></span> frozen by you</div><div id="clock"></div></div>
+  <div id="info"><div class="big"><span id="left"></span> left</div><div><span id="kills"></span> frozen by you</div><div><span id="coins"></span> coins</div><div id="clock"></div></div>
   <div id="banner"><div id="msg"></div><div id="sub"></div></div><div id="hint"></div><div id="dot"></div><div id="hitm"></div>
   <div id="life"><span class="big" id="hpn"></span> warmth<div class="bar"><i id="hp"></i></div><div class="bar"><i id="sh"></i></div></div>
   <div id="arm"><div class="big" id="gun"></div><div id="ammo"></div><div id="other"></div></div>
