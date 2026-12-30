@@ -1,7 +1,9 @@
 // The airship shop: take an item out of its slot, put it in the taped square, read the screen, press buy.
 import * as THREE from './three.module.min.js';
-import { V, SHOP, SHIP, sdf } from './world.js';
+import { Builder, M, V, SHOP, SHIP, sdf } from './world.js';
 import { WEAR } from './models.js';
+import { surfaceMaterial, L } from './surface.js';
+import { rugged, crt, glass, print, AMBER, GREEN, DIM, RED } from './comms.js';
 const FONT = '"Lilita One", "Arial Black", sans-serif', KEY = 'fm-save', CENTRE = 0.13;
 function camo() { // woodland camouflage tape: layered blobs of tileable noise
   const n = 256, c = document.createElement('canvas'); c.width = c.height = n; const g = c.getContext('2d'), im = g.createImageData(n, n), cols = [[143, 154, 98], [183, 186, 138], [122, 104, 72], [74, 91, 46]];
@@ -18,14 +20,15 @@ export class Shop {
     this.icons = this.takePictures(renderer, meshes);
     const panel = (w, h, pw, ph) => { const c = document.createElement('canvas'); c.width = w; c.height = h; const t = new THREE.CanvasTexture(c); t.colorSpace = THREE.SRGBColorSpace; const m = new THREE.Mesh(new THREE.PlaneGeometry(pw, ph), new THREE.MeshBasicMaterial({ map: t, fog: false, toneMapped: false })); m.rotation.y = -Math.PI / 2; scene.add(m); return { g: c.getContext('2d'), t, m }; };
     this.screen = panel(720, 520, 0.72, 0.52); this.screen.m.position.copy(SHOP.screen).x -= 0.03; this.screen.m.rotation.set(0, -Math.PI / 2 - 0.12, 0);
-    const back = new THREE.Mesh(new THREE.BoxGeometry(0.78, 0.58, 0.035), new THREE.MeshLambertMaterial({ color: 0x23282f })); back.position.copy(SHOP.screen).x -= 0.008; back.rotation.copy(this.screen.m.rotation); scene.add(back);
+    const cb = new Builder(L.metal), key = new THREE.BoxGeometry(1, 1, 1); rugged(cb, 0.72, 0.52, 0.13); cb.add(key, M(0.02, -0.4, 0.16, 0.6, 0.03, 0.2, 0.1), 0x1c1e1a); for (let r = 0; r < 4; r++) for (let k = 0; k < 11; k++) cb.add(key, M(-0.24 + k * 0.052, -0.376 - r * 0.005, 0.092 + r * 0.045, 0.043, 0.018, 0.036, 0.1), r === 3 && k > 2 && k < 8 ? 0x6b6f63 : k === 10 ? 0xb3261e : 0x55594b); // rugged case and keyboard
+    const back = new THREE.Mesh(cb.build(), surfaceMaterial()); back.position.copy(this.screen.m.position); back.rotation.copy(this.screen.m.rotation); back.translateZ(-0.006); scene.add(back);
     this.labels = SHOP.rows.map(p => { const l = panel(1536, 64, 3.84, 0.16); l.m.position.copy(p); return l; }); this.sign = panel(1024, 180, 2.4, 0.42); this.sign.m.position.set(SHIP.x + 3.86, SHIP.y + 1.88, SHIP.z - 3.42);
     const tape = new THREE.MeshLambertMaterial({ map: camo() }); // the taped square on the desk
     for (const [x, z, a, b, r] of [[0, -0.27, 0.64, 0.085, 0.02], [0, 0.27, 0.62, 0.085, -0.015], [-0.27, 0, 0.085, 0.63, 0.02], [0.27, 0, 0.085, 0.64, -0.02]]) { const g = new THREE.BoxGeometry(a, 0.006, b), u = g.attributes.uv, p = g.attributes.position; for (let i = 0; i < u.count; i++) u.setXY(i, (p.getX(i) + x) * 2.6, (p.getZ(i) + z) * 2.6); const m = new THREE.Mesh(g, tape); m.position.set(SHOP.box.x + x, SHOP.box.y + (a < b ? 0.003 : 0), SHOP.box.z + z); m.rotation.y = r; scene.add(m); }
     this.button = new THREE.Mesh(new THREE.CylinderGeometry(0.072, 0.078, 0.05, 24), new THREE.MeshLambertMaterial({ color: 0x1fa04c, emissive: 0x0a3a1a })); this.button.position.copy(SHOP.buy).y += 0.02; scene.add(this.button); this.redraw();
   }
   takePictures(renderer, meshes) { // photograph each item once, for the screen
-    const s = new THREE.Scene(), cam = new THREE.PerspectiveCamera(30, 1, 0.05, 10), size = renderer.getSize(new THREE.Vector2()), pr = renderer.getPixelRatio(); s.background = new THREE.Color(0x24344d); s.add(new THREE.HemisphereLight(0xffffff, 0x8090a8, 2.6)); const d = new THREE.DirectionalLight(0xfff0dd, 3); d.position.set(-1, 2, -2); s.add(d);
+    const s = new THREE.Scene(), cam = new THREE.PerspectiveCamera(30, 1, 0.05, 10), size = renderer.getSize(new THREE.Vector2()), pr = renderer.getPixelRatio(); s.background = new THREE.Color(0x0a2212); s.add(new THREE.HemisphereLight(0xffffff, 0x8090a8, 2.6)); const d = new THREE.DirectionalLight(0xfff0dd, 3); d.position.set(-1, 2, -2); s.add(d);
     renderer.setPixelRatio(1); renderer.setSize(256, 256, false);
     const out = meshes.map(src => { const m = new THREE.InstancedMesh(src.geometry, src.material, 1); m.setMatrixAt(0, new THREE.Matrix4()); m.setColorAt(0, new THREE.Color(0xe8503a)); s.add(m); src.geometry.computeBoundingSphere(); const b = src.geometry.boundingSphere; cam.position.copy(b.center).add(V(-0.45, 0.42, -1).normalize().multiplyScalar(b.radius * 4.1)); cam.lookAt(b.center); renderer.render(s, cam); const c = document.createElement('canvas'); c.width = c.height = 256; c.getContext('2d').drawImage(renderer.domElement, 0, 0, 256, 256); s.remove(m); return c; });
     renderer.setPixelRatio(pr); renderer.setSize(size.x, size.y); return out;
@@ -59,11 +62,13 @@ export class Shop {
     }
   }
   redraw() {
-    const s = this.save, { g, t } = this.screen, i = this.boxed; g.fillStyle = '#111c2e'; g.fillRect(0, 0, 720, 520); g.fillStyle = '#24344d'; g.fillRect(0, 0, 720, 84); g.textAlign = 'left'; g.font = '44px ' + FONT; g.fillStyle = '#fff'; g.fillText('Checkout', 28, 58); g.textAlign = 'right'; g.fillStyle = '#ffd23c'; g.fillText(s.coins + ' coins', 692, 58);
-    if (i) { const w = WEAR[i.k], own = this.owns(i.k); g.drawImage(this.icons[i.k], 28, 108, 280, 280); g.textAlign = 'left'; g.fillStyle = '#fff'; let px = 52; do g.font = px-- + 'px ' + FONT; while (g.measureText(w.name).width > 360); g.fillText(w.name, 334, 176); g.fillStyle = own ? '#7ef0a0' : s.coins >= w.price ? '#ffd23c' : '#ff7a66'; g.font = '62px ' + FONT; g.fillText(own ? 'Owned' : w.price + ' coins', 334, 262); g.fillStyle = '#c4d2e6'; g.font = '32px ' + FONT; g.fillText(own ? s[w.slot] === i.k ? 'Button: take off' : 'Button: wear it' : 'Green button: buy', 334, 330); }
-    else { g.textAlign = 'center'; g.fillStyle = '#c4d2e6'; g.font = '42px ' + FONT; g.fillText('Grab something from a slot', 360, 230); g.fillText('and set it in the taped square', 360, 290); }
-    if (this.status) { g.fillStyle = this.color; g.fillRect(0, 416, 720, 104); g.fillStyle = '#111c2e'; g.textAlign = 'center'; let px = 42; do g.font = px-- + 'px ' + FONT; while (g.measureText(this.status).width > 680); g.fillText(this.status, 360, 482); } t.needsUpdate = true;
+    const s = this.save, { g, t } = this.screen, i = this.boxed; crt(g, 720, 520); g.fillStyle = '#0f3a1d'; g.fillRect(0, 0, 720, 76); print(g, 'SUPPLY TERMINAL', 24, 52, 38, AMBER); print(g, s.coins + ' COINS', 696, 52, 34, AMBER, 'right');
+    if (i) {
+      const w = WEAR[i.k], own = this.owns(i.k), c = own ? GREEN : s.coins >= w.price ? AMBER : RED; g.drawImage(this.icons[i.k], 28, 104, 280, 280); g.fillStyle = 'rgba(40,255,110,.13)'; g.fillRect(28, 104, 280, 280); g.strokeStyle = DIM; g.lineWidth = 3; g.strokeRect(28, 104, 280, 280); for (const [x, y, a, b] of [[28, 104, 1, 1], [308, 104, -1, 1], [28, 384, 1, -1], [308, 384, -1, -1]]) { g.strokeStyle = GREEN; g.lineWidth = 6; g.beginPath(); g.moveTo(x + a * 44, y); g.lineTo(x, y); g.lineTo(x, y + b * 44); g.stroke(); }
+      print(g, 'ITEM ' + String(i.k).padStart(3, '0'), 336, 130, 26, DIM); print(g, w.name.toUpperCase(), 336, 180, 44, GREEN, 'left', 360); print(g, own ? 'OWNED' : w.price + ' COINS', 336, 256, 58, c, 'left', 360); print(g, own ? s[w.slot] === i.k ? '> BUTTON: TAKE OFF' : '> BUTTON: WEAR IT' : '> GREEN BUTTON: BUY', 336, 330, 28, GREEN, 'left', 360);
+    } else { print(g, '> READY', 40, 160, 34, DIM); print(g, 'GRAB SOMETHING FROM A SLOT', 360, 250, 38, GREEN, 'center', 660); print(g, 'SET IT IN THE TAPED SQUARE', 360, 306, 38, GREEN, 'center', 660); }
+    if (this.status) { g.fillStyle = this.color; g.fillRect(0, 416, 720, 104); let px = 40; g.textAlign = 'center'; g.fillStyle = '#06140b'; do g.font = '700 ' + px-- + 'px "Courier New", monospace'; while (g.measureText(this.status).width > 680); g.fillText(this.status, 360, 480); } glass(g, 720, 520); t.needsUpdate = true;
     this.labels.forEach((l, r) => { const c = l.g; c.fillStyle = '#efe3c4'; c.fillRect(0, 0, 1536, 64); for (let j = 0; j < 4; j++) { const k = r * 4 + j + 1, w = WEAR[k], x = j * 384 + 192; c.textAlign = 'center'; c.fillStyle = '#2a2018'; c.font = '33px ' + FONT; c.fillText(w.name + (this.owns(k) ? '  Owned' : '  ' + w.price), x, 43, 360); } l.t.needsUpdate = true; });
-    const n = this.sign.g; n.fillStyle = '#24344d'; n.fillRect(0, 0, 1024, 180); n.fillStyle = '#ffd23c'; n.textAlign = 'center'; n.font = '110px ' + FONT; n.fillText('Monkey Shop', 512, 128); this.sign.t.needsUpdate = true;
+    const n = this.sign.g; n.fillStyle = '#33382a'; n.fillRect(0, 0, 1024, 180); n.fillStyle = '#ffd23c'; n.textAlign = 'center'; n.font = '110px ' + FONT; n.fillText('Monkey Shop', 512, 128); this.sign.t.needsUpdate = true;
   }
 }
