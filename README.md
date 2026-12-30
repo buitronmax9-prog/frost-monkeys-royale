@@ -23,12 +23,27 @@ Open the link in the Quest browser and press **Enter VR**.
 | Grip on snow, then throw | Click with no gun | Snowball |
 | Right stick | Mouse | Turn |
 
+## Lobby and modes
+You start in the lobby inside the airship's balloon. The tunnel in the floor leads down to the cabin, the shop and the battle royale. Press H, tap Lobby or click the left stick to come back.
+
+- **Tag**: anyone caught joins the catchers. Last one free wins.
+- **Only Up**: climb giant game items to the crown.
+- **Weekly Parkour**: a new course every Monday, built from the week number. The board shows its difficulty from 1 to 5 stars.
+
+## Vest
+Two guns on the hips, three bombs on the chest, one shield on the back. In VR, grip at a slot to store or take. On a keyboard use 3 to 8.
+
+## Helicopters
+Four on the battle royale map. Grip the door (or E) to get in. VR: left stick flies, right stick turns and climbs, B or Y gets out. Keyboard: WASD, Space, Shift, E.
+
 ## Shop
 Earn coins by freezing monkeys (50) and placing well (up to 300). In the airship, take an item from its slot, set it in the taped square, read the screen and press the green button. Coins are only earned in play and are saved in your browser.
 
 ## Files
 - `js/world.js`: island, airship, collision
 - `js/models.js`: monkey, guns, pickups. Gun damage, ammo and speed are in `GUNS`
+- `js/modes.js`: Tag, Only Up, Weekly Parkour and the lobby portals
+- `js/heli.js`: helicopters
 - `js/shop.js`: the airship shop. Items and prices are in `WEAR` in `models.js`
 - `js/surface.js`, `textures/`: realistic surfaces, baked by `tools/make_textures.py`
 - `js/main.js`: movement, shooting, bots, storm (`PHASES`), menus

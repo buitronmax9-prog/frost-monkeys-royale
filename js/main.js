@@ -1,9 +1,11 @@
 // Frost Monkeys Royale: game loop, movement (VR arms + flat screen), weapons, bots, storm, UI.
 import * as THREE from './three.module.min.js';
-import { V, clamp, lerp, smooth, buildWorld, mapImage, heightAt, inSea, icy, sdf, normal, pushOut, sweep, SHIP, SITES, FURS, buckets, BUTTON, SHOP, chestSpots } from './world.js';
-import { Troop, GUNS, WEAR, wearModels, BOMB, SHIELD, BANANA, CHEST_K, LID, CHEST, BOOM, SHIELD_HP, SHIELD_BOX, itemModels, chuteModel } from './models.js';
+import { V, clamp, lerp, smooth, buildWorld, mapImage, heightAt, inSea, icy, sdf, normal, pushOut, sweep, SHIP, SITES, FURS, buckets, BUTTON, SHOP, HUB, chestSpots } from './world.js';
+import { Troop, torsoMatrix, VEST, GUNS, WEAR, wearModels, BOMB, SHIELD, BANANA, CHEST_K, LID, CHEST, BOOM, SHIELD_HP, SHIELD_BOX, itemModels, chuteModel } from './models.js';
 import { surfaceMaterial, loadSurfaces } from './surface.js';
 import { Shop } from './shop.js';
+import { Modes } from './modes.js';
+import { Helis } from './heli.js';
 
 const $ = id => document.getElementById(id), rnd = (a, b) => a + Math.random() * (b - a), pick = a => a[Math.random() * a.length | 0];
 const UPV = V(0, 1, 0), BOTS = 15, TOTAL = BOTS + 1;
@@ -56,7 +58,7 @@ function snd(kind, pos, vol = 1) {
   const nz = (f, l, type = 'lowpass') => { const s = ac.createBufferSource(); s.buffer = noiseBuf; const b = ac.createBiquadFilter(); b.type = type; b.frequency.value = f; s.connect(b).connect(g); s.start(t, Math.random() * 0.5, l); };
   const tn = (a, b, l, type = 'sine', at = 0) => { const o = ac.createOscillator(); o.type = type; o.frequency.setValueAtTime(a, t + at); o.frequency.exponentialRampToValueAtTime(b, t + at + l); o.connect(g); o.start(t + at); o.stop(t + at + l); };
   ({ gun0: () => { env(0.9, 0.12); nz(2300, 0.12); tn(330, 80, 0.08, 'triangle'); }, gunX: () => {}, gun1: () => { env(1.3, 0.34); nz(1300, 0.34); tn(210, 50, 0.2); }, gun2: () => { env(1.2, 0.5); nz(4200, 0.2); tn(1300, 90, 0.35, 'sawtooth'); },
-    deny: () => { env(0.8, 0.45); tn(220, 200, 0.16, 'square'); tn(165, 150, 0.22, 'square', 0.18); }, clang: () => { env(0.8, 0.25); nz(3800, 0.05); tn(920, 860, 0.22, 'triangle'); }, chest: () => { env(0.7, 0.45); nz(500, 0.3); tn(180, 420, 0.3, 'triangle'); }, tap: () => { env(0.5, 0.07); nz(800, 0.07); tn(150, 70, 0.06); }, splat: () => { env(0.5, 0.12); nz(1700, 0.12); }, hit: () => { env(0.7, 0.12); tn(1250, 1500, 0.1); }, ow: () => { env(0.8, 0.2); nz(900, 0.12); tn(300, 120, 0.2, 'square'); },
+    deny: () => { env(0.8, 0.45); tn(220, 200, 0.16, 'square'); tn(165, 150, 0.22, 'square', 0.18); }, clang: () => { env(0.8, 0.25); nz(3800, 0.05); tn(920, 860, 0.22, 'triangle'); }, chop: () => { env(0.55, 0.09); nz(240, 0.09); tn(75, 45, 0.07); }, chest: () => { env(0.7, 0.45); nz(500, 0.3); tn(180, 420, 0.3, 'triangle'); }, tap: () => { env(0.5, 0.07); nz(800, 0.07); tn(150, 70, 0.06); }, splat: () => { env(0.5, 0.12); nz(1700, 0.12); }, hit: () => { env(0.7, 0.12); tn(1250, 1500, 0.1); }, ow: () => { env(0.8, 0.2); nz(900, 0.12); tn(300, 120, 0.2, 'square'); },
     boom: () => { env(1.6, 0.6); nz(700, 0.6); tn(110, 35, 0.5); }, get: () => { env(0.5, 0.3); tn(520, 540, 0.09); tn(790, 800, 0.18, 'sine', 0.09); }, freeze: () => { env(0.9, 0.7); nz(5200, 0.3, 'highpass'); for (let i = 0; i < 4; i++) tn(1900 - i * 230, 900, 0.12, 'triangle', i * 0.08); },
     beep: () => { env(0.6, 0.2); tn(660, 660, 0.2); }, go: () => { env(0.8, 0.7); tn(523, 523, 0.2, 'triangle'); tn(784, 784, 0.5, 'triangle', 0.18); }, chute: () => { env(0.8, 0.35); nz(1100, 0.35); }, shut: () => { env(0.4, 0.15); nz(700, 0.15); }, dry: () => { env(0.3, 0.05); nz(3000, 0.05); }, load: () => { env(0.5, 0.18); tn(300, 420, 0.06, 'square'); tn(500, 640, 0.06, 'square', 0.1); },
     win: () => { env(0.9, 1.6); [523, 659, 784, 1047].forEach((f, i) => tn(f, f, 0.35, 'triangle', i * 0.17)); } })[kind]?.();
@@ -67,7 +69,7 @@ const NAMES = ['Bongo', 'Mango', 'Chimpy', 'Sir Fuzz', 'Noodle', 'Tango', 'Peanu
 const CLOTH = [0xe8503a, 0xf7b733, 0x3fa7d6, 0x37c978, 0xa46bff, 0xff7fb0];
 const newHand = () => ({ p: V(), q: new THREE.Quaternion() });
 function makeChar(i, name) { return { i, name, bot: i > 0, p: V(), v: V(), head: V(), hq: new THREE.Quaternion(), yaw: 0, pitch: 0, lean: 0.2, leg: 0, hp: 100, wearing: [0, -1], alive: true, chute: false, air: false, grounded: false, hands: [newHand(), newHand()], cloth: CLOTH[i % CLOTH.length], frozen: 0, kills: 0 }; }
-const P = makeChar(0, 'You'); Object.assign(P, { color: FURS[0], guns: [null, null], act: 1, cd: [0, 0], load: [0, 0], recoil: [0, 0], airT: 0, place: 0, grip: false, shake: 0, hurt: 0, hitT: 0 });
+const P = makeChar(0, 'You'); Object.assign(P, { color: FURS[0], guns: [null, null], vest: VEST.map(() => null), T: new THREE.Matrix4(), heli: null, act: 1, cd: [0, 0], load: [0, 0], recoil: [0, 0], airT: 0, place: 0, grip: false, shake: 0, hurt: 0, hitT: 0 });
 const bots = NAMES.slice(0, BOTS).map((n, i) => Object.assign(makeChar(i + 1, n), { gun: -1, goal: V(), shield: null, bombs: 0, think: 0, target: null, cd: 0, see: 0, stuck: 0, last: V(), strafe: 1, ammo: 0, ph: Math.random() * 6 }));
 const chars = [P, ...bots]; bots.forEach((b, i) => { b.color = FURS[(i + 1) % FURS.length]; });
 function paintMe(c) { P.color = c; try { localStorage.setItem('fm-fur', c); } catch { /* storage unavailable */ } }
@@ -79,23 +81,27 @@ const chests = chestSpots.map(c => ({ ...c, open: false, lid: 0, btn: CHEST.butt
 let state = 'title', stateT = 0, time = 0, items = [], shots = [], bits = [], zone = {}, msg = { text: '', sub: '', t: 0 }, feed = [], place = 0, doorT = 0;
 const say = (text, sub = '', t = 3) => { msg = { text, sub, t }; drawMsg(); };
 const alive = () => chars.reduce((n, c) => n + c.alive, 0), wq = new THREE.Quaternion(), eu = new THREE.Euler(), t1 = V(), t2 = V(), t3 = V(), nv = V();
+const inHub = p => p.y > HUB.y - 5.3 && p.y < HUB.y + 14 && Math.abs(p.x - SHIP.x) < 10 && Math.abs(p.z - SHIP.z) < 25, indoors = p => inHub(p) || inCabin(p), arcade = () => state === 'tag' || state === 'up' || state === 'parkour';
 const inCabin = p => Math.abs(p.x - SHIP.x) < 5 && Math.abs(p.z - SHIP.z) < 10.1 && p.y > SHIP.y - 1 && p.y < SHIP.y + 5;
 
 /* ---------- match flow ---------- */
 const PHASES = [[55, 35, 118, 2], [35, 30, 68, 3], [28, 25, 34, 5], [22, 20, 14, 8], [18, 20, 0.5, 12]]; // wait, shrink, radius, damage/s
 function nextZone() { const [, , r] = PHASES[zone.ph], a = Math.random() * 6.283, d = Math.random() * Math.max(0, Math.min(zone.r - r, 75)); zone.nx = zone.x + Math.cos(a) * d; zone.nz = zone.z + Math.sin(a) * d; const k = Math.hypot(zone.nx, zone.nz); if (k > 105) { zone.nx *= 105 / k; zone.nz *= 105 / k; } zone.nr = r; }
 function toLobby() {
+  modes.leave(); helis.reset(); P.vest = VEST.map(() => null); P.alive = true;
   state = 'lobby'; stateT = 0; shots = []; items = []; feed = [];
   zone = { x: 0, z: 0, r: 215, ph: 0, t: PHASES[0][0], shrink: false, ox: 0, oz: 0, or: 215 }; nextZone();
   for (const c of chests) { c.open = false; c.lid = 0; } shop.reset();
   world.floorPrim.on = world.doorPrim.on = world.floor.visible = world.door.visible = true;
   for (const c of chars) Object.assign(c, { hp: 100, alive: true, chute: false, air: false, frozen: 0, kills: 0, grounded: false, shut: 0 });
-  bots.forEach((b, i) => { b.p.set(SHIP.x + (i % 2 ? 1 : -1) * rnd(i > 6 ? 1.9 : 0.6, 2.5), SHIP.y + 0.6, SHIP.z - 6.5 + i * 0.95); b.v.set(0, 0, 0); b.gun = -1; b.shield = null; b.bombs = 0; b.want = null; b.target = null; b.yaw = rnd(-3, 3); b.jump = 0; b.goal.copy(b.p); b.think = rnd(0, 3); });
+  bots.forEach((b, i) => { b.up = i % 5 < 2; if (b.up) b.p.set(SHIP.x + (i % 2 ? 1 : -1) * rnd(2.6, 5.5), HUB.y + 0.6, SHIP.z - 8 + i * 1.2); else inCabinSpot(b); b.v.set(0, 0, 0); b.gun = -1; b.shield = null; b.bombs = 0; b.want = null; b.target = null; b.yaw = rnd(-3, 3); b.jump = 0; b.goal.copy(b.p); b.think = rnd(0, 3); });
   P.guns = [null, null]; P.load = [0, 0]; P.v.set(0, 0, 0); P.grip = false; place = 0; spawnP();
-  say('WELCOME ABOARD', renderer.xr.isPresenting ? 'Left stick up or down changes your arm length. Red button starts the drop' : 'Press E at the red button by the door to start', 6);
+  say('WELCOME TO THE LOBBY', renderer.xr.isPresenting ? 'Walk into a portal, or drop down the tunnel. Left stick up or down sets arm length' : 'Walk into a portal, or drop down the tunnel for Battle Royale', 6);
 }
-function spawnP() { P.p.set(SHIP.x + 0.4, SHIP.y + 0.6, SHIP.z + 3); if (renderer.xr.isPresenting) { rig.position.set(P.p.x, SHIP.y - 0.2, P.p.z); xr.fresh = true; } P.yaw = 0; P.pitch = 0; look.yaw = 0; look.pitch = 0; for (const h of P.hands) { h.touch = false; h.init = false; } }
-function pressStart() { if (state !== 'lobby') return; shop.reset(); state = 'count'; stateT = 0; doorT = 5; snd('beep'); }
+const inCabinSpot = b => b.p.set(SHIP.x + (b.i % 2 ? 1 : -1) * rnd(0.6, 2.5), SHIP.y + 0.6, SHIP.z - 7.5 + b.i * 0.8);
+function teleport(p, yaw = 0) { P.p.copy(p); P.v.set(0, 0, 0); P.airT = 0; look.yaw = yaw; look.pitch = 0; xr.fresh = true; xr.face = yaw; for (const h of P.hands) h.touch = false; }
+function spawnP() { teleport(HUB.spawn); }
+function pressStart() { if (state !== 'lobby') return; shop.reset(); for (const b of bots) if (b.up || b.p.y > SHIP.y + 4) { b.up = false; inCabinSpot(b); b.v.set(0, 0, 0); } state = 'count'; stateT = 0; doorT = 5; snd('beep'); }
 function openDoor() { state = 'play'; stateT = 0; world.door.visible = world.doorPrim.on = false; snd('go'); say('JUMP!', renderer.xr.isPresenting ? 'Leap out the back door. Hold GRIP to open your parachute, let go to close it' : touch ? 'Run out the door. Hold CHUTE to open your parachute' : 'Run out the door. Hold SHIFT to open your parachute, let go to close it', 6); bots.forEach(b => { b.jump = rnd(0.4, 11); const s = pick(SITES), a = Math.random() * 6.28, d = rnd(3, 22); b.drop = V(s.x + Math.cos(a) * d, 0, s.z + Math.sin(a) * d); }); }
 function hurt(c, dmg, by, storm_) {
   if (!c.alive || state !== 'play') return; c.hp -= dmg;
@@ -107,9 +113,16 @@ function freeze(c, by, storm_) {
   feed.unshift({ s: storm_ ? c.name + ' was lost in the blizzard' : (by && by !== c ? by.name + ' froze ' + c.name : c.name + ' froze'), t: 6 }); feed.length = Math.min(feed.length, 4);
   const drop = k => items.push({ k, p: c.p.clone(), v: V(rnd(-2, 2), 3, rnd(-2, 2)), a: 0 });
   if (c.bot) { if (c.gun >= 0) drop(c.gun); if (c.shield) drop(SHIELD); if (c.bombs) drop(BOMB); drop(BANANA); if (by === P) say('FROZE ' + c.name.toUpperCase(), '+50 coins. ' + (n - 1) + ' monkeys left', 2); }
-  if (c === P) { place = n; state = 'end'; stateT = 0; const c_ = (TOTAL - n) * 10; shop.earn(c_); say('YOU FROZE!  #' + n + ' of ' + TOTAL, '+' + c_ + ' coins. Heading back to the airship...', 7); }
+  if (c === P) { if (P.heli) helis.exit(); P.vest.forEach((g, i) => { if (g) { drop(g.k); P.vest[i] = null; } }); place = n; state = 'end'; stateT = 0; const c_ = (TOTAL - n) * 10; shop.earn(c_); say('YOU FROZE!  #' + n + ' of ' + TOTAL, '+' + c_ + ' coins. Heading back to the airship...', 7); }
   else if (n === 2 && P.alive) { place = 1; state = 'end'; stateT = -3; snd('win'); shop.earn(300); say('#1  TOP BANANA!', 'Last monkey standing! +300 coins', 9); }
 }
+
+/* ---------- vest: guns on the hips, bombs across the front, shield on the back ---------- */
+const vestAt = (i, out) => out.copy(VEST[i].at).applyMatrix4(P.T), kindOf = k => k < 3 ? 'gun' : k === BOMB ? 'bomb' : 'shield', freeSlot = k => VEST.findIndex((v, i) => v.takes === kindOf(k) && !P.vest[i]);
+function slotNear(p, ok) { let b = -1, bd = 1; VEST.forEach((v, i) => { if (!ok(v, P.vest[i])) return; const d = vestAt(i, t1).distanceTo(p) / (v.takes === 'shield' ? 0.42 : v.takes === 'gun' ? 0.27 : 0.17); if (d < bd) { bd = d; b = i; } }); return b; }
+function stow(s, i) { P.vest[i] = P.guns[s]; P.guns[s] = null; P.load[s] = 0; snd('load', null, 0.7); buzz(s, 0.6, 50); }
+function draw_(s, i) { P.guns[s] = P.vest[i]; P.vest[i] = null; P.cd[s] = 0.15; snd('load'); buzz(s, 0.6, 50); say(nameOf(P.guns[s].k).toUpperCase(), '', 1); }
+function vestKey(i) { const g = P.guns[P.act], v = P.vest[i]; if (g && !v && VEST[i].takes === kindOf(g.k)) return stow(P.act, i); if (!v) return; const f = g ? kindOf(g.k) === VEST[i].takes ? i : freeSlot(g.k) : -1; if (g && f < 0) return say('NO ROOM ON YOUR VEST', '', 1.2); P.vest[i] = null; if (g) P.vest[f] = g; P.guns[P.act] = v; P.load[P.act] = 0; snd('load'); }
 
 /* ---------- effects ---------- */
 function burst(p, n, color, sp = 3, size = 0.07) { for (let i = 0; i < n; i++) { if (bits.length >= 320) bits.shift(); bits.push({ p: p.clone(), v: V(rnd(-1, 1), rnd(-0.3, 1.4), rnd(-1, 1)).multiplyScalar(sp * rnd(0.4, 1)), t: rnd(0.35, 0.9), s: size * rnd(0.5, 1.3), c: color }); } }
@@ -146,6 +159,7 @@ function stepShots(dt) {
       return s.t > 0 || boom(s, s.p);
     }
     const g = GUNS[s.k]; s.v.y -= (g ? g.grav ?? 1.5 : 9) * dt; to.copy(s.p).addScaledVector(s.v, dt); s.t -= dt;
+    if (state === 'play' && helis.hit(s.p, to, g ? g.dmg * (s.by.bot ? 0.6 : 1) : 4, s.by)) return false;
     for (const c of chars) if (c.alive && c !== s.by && shieldStops(c, s.p, to, hit)) { hurtShield(c, g ? g.dmg : 10, hit); return false; }
     for (const c of chars) {
       if (!c.alive || c === s.by) continue; const hd = segDist(s.p, to, c.head) < 0.23 + s.r; if (!hd && segDist(s.p, to, c.p) > 0.37 + s.r) continue;
@@ -158,7 +172,8 @@ function stepShots(dt) {
 const botDmg = (by, c) => by.bot ? c === P ? 0.6 : 0.3 : 1; // bots hit softly, softest against each other, so matches last
 function boom(s, at) {
   at = at.clone(); snd('boom', at); burst(at, 46, 0xe8f6ff, 10, 0.17); burst(at, 14, 0x6fd6ff, 6, 0.24);
-  for (const c of chars) { const d = c.p.distanceTo(at); if (!c.alive || d > BOOM.splash || sweep(t3.copy(at).setY(at.y + 0.15), c.head, 0.02, V())) continue; let dmg = BOOM.dmg * (1 - d / BOOM.splash * 0.75) * (c === s.by ? 0.5 : botDmg(s.by, c)); if (shieldStops(c, at, c.p, V())) { hurtShield(c, dmg, c.p); dmg *= 0.25; } c.v.add(t1.subVectors(c.p, at).setY(1).normalize().multiplyScalar(8 * (1 - d / BOOM.splash))); hurt(c, dmg, s.by); }
+  for (const c of chars) { const d = c.p.distanceTo(at); if (!c.alive || d > BOOM.splash || sweep(t3.copy(at).setY(at.y + 0.15), c.head, 0.02, V())) continue; let dmg = BOOM.dmg * (1 - d / BOOM.splash * 0.75) * (c === s.by ? 0.5 : botDmg(s.by || c, c)); if (shieldStops(c, at, c.p, V())) { hurtShield(c, dmg, c.p); dmg *= 0.25; } c.v.add(t1.subVectors(c.p, at).setY(1).normalize().multiplyScalar(8 * (1 - d / BOOM.splash))); hurt(c, dmg, s.by); }
+  if (state === 'play' && s.k === BOMB) for (const h of helis.list) if (!h.dead && h.p.distanceTo(at) < BOOM.splash) helis.damage(h, 110, s.by, at);
   return false;
 }
 /* riot shields: a real plate in front of the hand that stops shots coming at its face */
@@ -181,17 +196,18 @@ function stepItems(dt) { // loot falls until it finds the ground
 }
 function useItem(c, it) { if (c.hp >= 100) return false; c.hp = Math.min(100, c.hp + 40); items.splice(items.indexOf(it), 1); if (c === P) { snd('get'); say('+40 WARMTH', '', 1.2); } return true; }
 function dropGun(s, vel) { const g = P.guns[s]; if (!g) return; P.guns[s] = null; P.load[s] = 0; items.push({ k: g.k, ammo: g.ammo, p: P.hands[renderer.xr.isPresenting ? s : 1].p.clone(), v: vel || V(0, 0.5, 0).addScaledVector(V(0, 0, -1).applyQuaternion(P.hq), 1.8), a: 0, wait: 1.2 }); }
-function takeGun(s, it) { dropGun(s); items.splice(items.indexOf(it), 1); P.guns[s] = { k: it.k, ammo: it.ammo ?? (it.k < 3 ? GUNS[it.k].mag : it.k === SHIELD ? SHIELD_HP : 1) }; P.load[s] = 0; P.cd[s] = 0.15; snd('load'); say(nameOf(it.k).toUpperCase(), it.k === BOMB ? renderer.xr.isPresenting ? 'Let go of grip to throw it' : 'Click to throw it' : it.k === SHIELD ? 'Hold it up to block shots' : '', 1.6); buzz(s, 0.5, 60); }
+function takeGun(s, it) { const f = P.guns[s] ? freeSlot(P.guns[s].k) : -1; if (f >= 0) stow(s, f); else dropGun(s); items.splice(items.indexOf(it), 1); P.guns[s] = { k: it.k, ammo: it.ammo ?? (it.k < 3 ? GUNS[it.k].mag : it.k === SHIELD ? SHIELD_HP : 1) }; P.load[s] = 0; P.cd[s] = 0.15; snd('load'); say(nameOf(it.k).toUpperCase(), it.k === BOMB ? renderer.xr.isPresenting ? 'Let go of grip to throw it' : 'Click to throw it' : it.k === SHIELD ? 'Hold it up to block shots' : '', 1.6); buzz(s, 0.5, 60); }
 const near = (p, r, f) => { let b = null, bd = r; for (const it of items) if (!it.wait && f(it)) { const d = it.p.distanceTo(p); if (d < bd) { bd = d; b = it; } } return b; };
 function touchThings(p, r) { const u = near(p, r, i => i.k === BANANA); if (u) useItem(P, u); }
 
 /* ---------- player: shared body physics ---------- */
 const look = { yaw: 0, pitch: 0, zoom: false, lock: false }, keys = {}, joy = { x: 0, y: 0 };
-const chuteWanted = () => P.grip && P.airT > 0.35 && P.alive && P.p.y - heightAt(P.p.x, P.p.z) > 1.6 && !inCabin(P.p);
+const chuteWanted = () => P.grip && state === 'play' && P.airT > 0.35 && P.alive && P.p.y - heightAt(P.p.x, P.p.z) > 1.6 && !indoors(P.p);
 function airPhysics(dt, dirX, dirZ) {
   const want = chuteWanted(); if (want !== P.chute) { P.chute = want; snd(want ? 'chute' : 'shut', null, 0.8); if (want) { buzz(0, 0.8, 120); buzz(1, 0.8, 120); } }
   P.v.y -= 9.8 * dt;
   if (P.chute) { P.v.y += (Math.max(P.v.y, -4.2) - P.v.y) * Math.min(1, dt * 6); const k = Math.min(1, dt * 1.6); P.v.x += (dirX * 10 - P.v.x) * k; P.v.z += (dirZ * 10 - P.v.z) * k; }
+  else if (state !== 'play') P.v.y = Math.max(P.v.y, -27);
   else if (P.airT > 0.9 && P.v.y < -9) { P.v.y = Math.max(P.v.y, -27); const k = Math.min(1, dt * 0.9); P.v.x += (dirX * 13 - P.v.x) * k; P.v.z += (dirZ * 13 - P.v.z) * k; }
 }
 function contact(n, dt) { // slide along what we touched, with friction
@@ -206,7 +222,8 @@ function updateFlat(dt) {
   P.hq.setFromEuler(eu.set(look.pitch, look.yaw, 0, 'YXZ')); P.yaw = look.yaw;
   const s = Math.sin(look.yaw), c = Math.cos(look.yaw); let mx = (keys.KeyD ? 1 : 0) - (keys.KeyA ? 1 : 0) + joy.x, mz = (keys.KeyS ? 1 : 0) - (keys.KeyW ? 1 : 0) + joy.y; const ml = Math.hypot(mx, mz); if (ml > 1) { mx /= ml; mz /= ml; }
   const wx = mx * c + mz * s, wz = -mx * s + mz * c, moving = ml > 0.1; P.grip = !!(keys.ShiftLeft || keys.ShiftRight || keys.chute);
-  P.airT += dt; const falling = P.airT > 0.9 && P.v.y < -9 || P.chute; airPhysics(dt, moving ? wx : -s * 0.5, moving ? wz : -c * 0.5);
+  if (P.heli) return flatPilot(dt, mx, mz);
+  P.airT += dt; const falling = state === 'play' && P.airT > 0.9 && P.v.y < -9 || P.chute; airPhysics(dt, moving ? wx : -s * 0.5, moving ? wz : -c * 0.5);
   if (!falling) { const slick = P.grounded && icy(P.p.x, P.p.z), k = Math.min(1, dt * (P.grounded ? slick ? 1.2 : 11 : 3)), sp = 7; if (P.grounded || moving) { P.v.x += (wx * sp - P.v.x) * k; P.v.z += (wz * sp - P.v.z) * k; } }
   if (keys.Space && P.grounded && !flat.was.Space) { P.v.y = 6.6; P.grounded = false; snd('tap'); }
   const was = P.grounded; P.grounded = false; const steps = Math.ceil(P.v.length() * dt / 0.25) || 1; flat.climb = false;
@@ -223,13 +240,19 @@ function updateFlat(dt) {
     t1.set(x, y, z).applyQuaternion(wq.setFromEuler(eu.set(held || falling || P.chute || flat.climb ? look.pitch : look.pitch * 0.55, look.yaw, 0, 'YXZ'))).add(P.head); h.p.lerp(t1, held || P.airT > 0.1 ? 1 : Math.min(1, dt * 22)); if (h.p.distanceTo(P.head) > 1.2) h.p.copy(t1); h.q.copy(wq).multiply(t4.setFromEuler(eu.set(rx, 0, rz, 'YXZ')));
   }
   // use things
-  for (const i of items.filter(i => hold(i.k) && !i.wait && i.p.distanceTo(P.p) < 1.3)) { const e = P.guns.indexOf(null); if (e < 0 || !P.alive) break; takeGun(e, i); if (i.k !== SHIELD) P.act = e; break; }
+  for (const i of items.filter(i => hold(i.k) && !i.wait && i.p.distanceTo(P.p) < 1.3)) { const e = P.guns.indexOf(null); if (!P.alive) break; if (e < 0) { const f = freeSlot(i.k); if (f < 0) continue; items.splice(items.indexOf(i), 1); P.vest[f] = { k: i.k, ammo: i.ammo ?? (i.k < 3 ? GUNS[i.k].mag : i.k === SHIELD ? SHIELD_HP : 1) }; snd('load'); say(nameOf(i.k).toUpperCase(), 'Clipped to your vest', 1.4); break; } takeGun(e, i); if (i.k !== SHIELD) P.act = e; break; }
   if (P.alive) touchThings(P.p, 1.1);
-  if (hit('KeyE') || hit('KeyF')) use(); if (hit('KeyQ') || hit('swap')) P.act ^= 1; if (hit('Digit1')) P.act = 0; if (hit('Digit2')) P.act = 1; if (hit('KeyR')) reload(P.act);
+  if (hit('KeyE') || hit('KeyF')) use(); if (hit('KeyQ') || hit('swap')) P.act ^= 1; if (hit('Digit1')) P.act = 0; if (hit('Digit2')) P.act = 1; if (hit('KeyR')) reload(P.act); vestKeys(); if (hit('KeyH') && state !== 'lobby') return toLobby();
   const g = P.guns[P.act], toss = keys.fire && !flat.was.fire && P.cd[1] <= 0 && P.alive && !P.chute, dir = V(0, 0.2, -1).applyQuaternion(P.hq); if (g?.k < 3) flatTrigger(); else if (toss && g?.k === BOMB) { P.guns[P.act] = null; throwBomb(P, P.hands[1].p, dir.multiplyScalar(17)); P.cd[1] = 0.5; if (P.guns[P.act ^ 1]?.k < 3) P.act ^= 1; } else if (toss && !g && !shop.heldBy(1)) { throwSnow(P.hands[1].p, dir.multiplyScalar(24)); P.cd[1] = 0.45; }
   flat.was = { ...keys };
 }
 const t4 = new THREE.Quaternion(), hit = k => keys[k] && !flat.was[k];
+function flatPilot(dt, mx, mz) { // WASD tilt, Space up, Shift down; the nose follows the mouse
+  const h = P.heli; let d = look.yaw - h.yaw; d = Math.atan2(Math.sin(d), Math.cos(d)); helis.fly(h, dt, { x: mx, z: -mz, lift: (keys.Space ? 1 : 0) - (P.grip ? 1 : 0), turn: clamp(d, -1.6 * dt, 1.6 * dt) }); helis.seat(h, P.p); P.v.copy(h.v); P.grounded = false; P.airT = 0; P.head.copy(P.p).y += EYE;
+  const g = P.guns[P.act]; for (const i of [0, 1]) { const H = P.hands[i], held = i === 1 && g; H.fist = true; H.q.setFromEuler(eu.set(held ? look.pitch : -0.4, held ? look.yaw : h.yaw, 0, 'YXZ')); t1.set(i ? 0.25 : -0.22, held ? -0.26 : -0.42, held ? -0.55 : -0.42).applyQuaternion(held ? H.q : wq.setFromAxisAngle(UPV, h.yaw)); H.p.copy(P.head).add(t1); }
+  if (hit('KeyE') || hit('KeyF')) helis.exit(); else { if (hit('KeyQ') || hit('swap')) P.act ^= 1; if (hit('KeyR')) reload(P.act); vestKeys(); if (g?.k < 3) flatTrigger(); else if (g?.k === BOMB && keys.fire && !flat.was.fire) { P.guns[P.act] = null; throwBomb(P, P.hands[1].p, V(0, 0, -1).applyQuaternion(P.hq).multiplyScalar(14).add(h.v)); } } flat.was = { ...keys };
+}
+const vestKeys = () => { for (let i = 0; i < VEST.length; i++) if (hit('Digit' + (i + 3))) vestKey(i); };
 function flatTrigger() { // the held gun always sits in the right hand on a flat screen
   const s = P.act, L = P.hands[0]; if (s === 0) P.hands[0] = P.hands[1]; trigger(s, keys.fire, !flat.was.fire); P.hands[0] = L; if (P.recoil[0]) { P.recoil[1] = P.recoil[0]; P.recoil[0] = 0; }
 }
@@ -237,7 +260,7 @@ function flatTrigger() { // the held gun always sits in the right hand on a flat
 function aimed() {
   const list = [], held = shop.heldBy(1), add = (p, label, go, reach = 2.6) => { const d = t1.subVectors(p, P.head), l = d.length(); if (l > reach) return; const a = Math.acos(clamp(d.dot(t2.set(0, 0, -1).applyQuaternion(P.hq)) / l, -1, 1)); if (a < 0.24 + 0.2 / l) list.push([a, label, go]); };
   if (state === 'lobby') { add(BUTTON, 'Start the drop', pressStart); for (const b of buckets) add(b.p, 'Dip in the paint', () => { paintMe(b.c); burst(b.p, 14, b.c, 2.5); snd('splat'); }); add(SHOP.buy, shop.boxed ? shop.owns(shop.boxed.k) ? 'Wear or take off' : 'Buy ' + WEAR[shop.boxed.k].name + ' for ' + WEAR[shop.boxed.k].price : 'Buy button', () => shop.buy()); if (held) add(SHOP.box, 'Put it in the taped square', () => { const o = shop.boxed; if (o) shop.goHome(o); shop.place(held); }); else for (const i of shop.items) add(shop.centre(i), 'Pick up ' + WEAR[i.k].name, () => { shop.grab(1, shop.centre(i)); }); }
-  else if (P.alive) { for (const c of chests) if (!c.open) add(c.btn, 'Open the chest', () => openChest(c)); for (const i of items) if (hold(i.k) && !i.wait) add(i.p, (P.guns.every(Boolean) ? 'Swap for ' : 'Take ') + nameOf(i.k), () => takeGun(P.act, i)); }
+  else if (P.alive && !arcade()) { for (const c of chests) if (!c.open) add(c.btn, 'Open the chest', () => openChest(c)); if (state === 'play') for (const h of helis.list) if (!h.dead) add(helis.door(h), 'Fly the helicopter', () => helis.enter(h), 3.4); for (const i of items) if (hold(i.k) && !i.wait) add(i.p, (P.guns[P.act] && freeSlot(P.guns[P.act].k) < 0 ? 'Swap for ' : 'Take ') + nameOf(i.k), () => takeGun(P.act, i)); }
   return list.sort((a, b) => a[0] - b[0])[0];
 }
 function use() { const a = aimed(); if (a) a[2](); else shop.release(1); }
@@ -251,14 +274,17 @@ const toWorld = (v, out) => out.copy(v).applyAxisAngle(UPV, xr.yaw).add(rig.posi
 function updateXR(frame, dt) {
   const ref = renderer.xr.getReferenceSpace(), vp = frame.getViewerPose(ref); if (!vp) return; const T = vp.transform;
   headL.copy(T.position); const yq = wq.setFromAxisAngle(UPV, xr.yaw).clone();
-  if (xr.fresh) { xr.yaw = -eu.setFromQuaternion(t4.copy(T.orientation), 'YXZ').y; yq.setFromAxisAngle(UPV, xr.yaw); t1.copy(headL).applyAxisAngle(UPV, xr.yaw); rig.position.set(P.p.x - t1.x, P.p.y + EYE - t1.y, P.p.z - t1.z); xr.prev.copy(rig.position); xr.hist = []; P.v.set(0, 0, 0); for (const h of xr.h) h.seen = false; xr.fresh = false; }
+  if (xr.fresh) { xr.yaw = (xr.face || 0) - eu.setFromQuaternion(t4.copy(T.orientation), 'YXZ').y; yq.setFromAxisAngle(UPV, xr.yaw); t1.copy(headL).applyAxisAngle(UPV, xr.yaw); rig.position.set(P.p.x - t1.x, P.p.y + EYE - t1.y, P.p.z - t1.z); xr.prev.copy(rig.position); xr.hist = []; P.v.set(0, 0, 0); for (const h of xr.h) h.seen = false; xr.fresh = false; }
   // read controllers
   const src = [null, null]; for (const s of frame.session.inputSources) { const i = s.handedness === 'left' ? 0 : s.handedness === 'right' ? 1 : -1; if (i < 0 || !s.gripSpace) continue; const g = frame.getPose(s.gripSpace, ref), a = frame.getPose(s.targetRaySpace, ref); if (g) src[i] = { p: V().copy(g.transform.position), q: new THREE.Quaternion().copy((a || g).transform.orientation), pad: s.gamepad }; }
   // snap turn on the right stick, pivoting around your head
-  const rx = src[1]?.pad?.axes[2] || 0; if (Math.abs(rx) > 0.7 && !xr.turned) { xr.turned = true; toWorld(headL, t1); xr.yaw -= Math.sign(rx) * Math.PI / 6; toWorld(headL, t2); rig.position.add(t1.sub(t2)); yq.setFromAxisAngle(UPV, xr.yaw); for (const h of xr.h) h.seen = false; } else if (Math.abs(rx) < 0.3) xr.turned = false;
+  const rx = P.heli ? 0 : src[1]?.pad?.axes[2] || 0; if (Math.abs(rx) > 0.7 && !xr.turned) { xr.turned = true; toWorld(headL, t1); xr.yaw -= Math.sign(rx) * Math.PI / 6; toWorld(headL, t2); rig.position.add(t1.sub(t2)); yq.setFromAxisAngle(UPV, xr.yaw); for (const h of xr.h) h.seen = false; } else if (Math.abs(rx) < 0.3) xr.turned = false;
   const ly = src[0]?.pad?.axes[3] || 0; if (state === 'lobby' && Math.abs(ly) > 0.6) { shop.save.arm = clamp(shop.save.arm - ly * dt * 0.5, 1, 2.3); xr.armT = 0.5; for (const h of xr.h) h.seen = false; say('ARM LENGTH ' + shop.save.arm.toFixed(2), 'Left stick up: longer. Down: shorter', 1.5); } else if (xr.armT > 0 && (xr.armT -= dt) <= 0) shop.store();
   P.hq.copy(yq).multiply(t4.copy(T.orientation));
-  const fwd = V(0, 0, -1).applyQuaternion(P.hq); P.yaw = Math.atan2(-fwd.x, -fwd.z); const fl = Math.hypot(fwd.x, fwd.z) || 1;
+  const fwd = V(0, 0, -1).applyQuaternion(P.hq); { // the body turns lazily and never spins when you look straight down
+    const up = V(0, 1, 0).applyQuaternion(P.hq), k = clamp((Math.abs(fwd.y) - 0.5) * 2.5, 0, 1), bx = lerp(fwd.x, -Math.sign(fwd.y) * up.x, k), bz = lerp(fwd.z, -Math.sign(fwd.y) * up.z, k); let d = Math.atan2(-bx, -bz) - P.yaw; d = Math.atan2(Math.sin(d), Math.cos(d)); if (Math.hypot(bx, bz) > 0.2) P.yaw += Math.abs(d) > 1.2 ? d : d * Math.min(1, dt * 6); }
+  const fl = Math.hypot(fwd.x, fwd.z) || 1;
+  if (P.heli) return xrPilot(src, yq, dt);
   P.airT += dt; P.grip = xr.h.some(h => h.grip); if (P.alive) { airPhysics(dt, fwd.x / fl, fwd.z / fl); rig.position.addScaledVector(P.v, dt); }
   // hands
   toWorld(headL, P.head); const corr = V(); let n = 0;
@@ -275,7 +301,7 @@ function updateXR(frame, dt) {
   // keep head and body out of walls
   P.grounded = false; toWorld(headL, P.head); t3.copy(P.head); let c = pushOut(P.head, 0.17, nv); if (c && !n && P.v.dot(c) < 0) P.v.addScaledVector(c, -P.v.dot(c)); rig.position.add(P.head).sub(t3);
   P.p.copy(P.head).y -= EYE; t3.copy(P.p); c = pushOut(P.p, 0.31, nv); rig.position.add(P.p).sub(t3); if (c) contact(c, dt);
-  toWorld(headL, P.head); P.p.copy(P.head).y -= EYE;
+  toWorld(headL, P.head); P.p.copy(P.head).y -= EYE; P.torso();
   // launch velocity: recent true motion, a touch amplified
   xr.hist.push(t1.subVectors(rig.position, xr.prev).divideScalar(dt).clone()); if (xr.hist.length > 7) xr.hist.shift(); xr.prev.copy(rig.position);
   if (n) { P.airT = 0; const a = V(); for (const v of xr.hist) a.add(v); a.divideScalar(xr.hist.length); const l = a.length(); P.v.copy(a).multiplyScalar(l > 0.5 ? Math.min(1.25, 8.5 / l) : 0); }
@@ -284,10 +310,12 @@ function updateXR(frame, dt) {
     if (h.touch) H.p.copy(h.stuck); else { handWorld(s.p, H.p); t1.subVectors(H.p, P.head); if (t1.length() > ARM) H.p.copy(P.head).addScaledVector(t1.normalize(), ARM); pushOut(H.p, HR, nv); } h.last.copy(H.p);
     const b = k => !!s.pad?.buttons[k]?.pressed, trig = (s.pad?.buttons[0]?.value || 0) > 0.55 || b(0), grip = (s.pad?.buttons[1]?.value || 0) > 0.5 || b(1);
     if (P.alive) {
-      if (grip && !h.grip && !(P.airT > 0.35 && !inCabin(P.p) && P.p.y - heightAt(P.p.x, P.p.z) > 1.6)) { const it = near(H.p, 0.55, i => hold(i.k)); if (it) takeGun(i, it); else if (state === 'lobby' && shop.grab(i, H.p)) { /* holding a shop item */ } else if (!P.guns[i] && state !== 'title' && sdf(H.p.x, H.p.y, H.p.z) < 0.2) { h.ball = true; snd('splat', null, 0.6); } }
+      if (grip && !h.grip && vestGrip(i, H.p)) { /* clipped to or pulled from the vest */ }
+      else if (grip && !h.grip && !(state === 'play' && P.airT > 0.35 && !indoors(P.p) && P.p.y - heightAt(P.p.x, P.p.z) > 1.6)) { const hh = state === 'play' && helis.near(H.p, 1.7); const it = near(H.p, 0.55, i => hold(i.k)); if (it) takeGun(i, it); else if (hh) { helis.enter(hh); return; } else if (state === 'lobby' && shop.grab(i, H.p)) { /* holding a shop item */ } else if (!P.guns[i] && state !== 'title' && sdf(H.p.x, H.p.y, H.p.z) < 0.2) { h.ball = true; snd('splat', null, 0.6); } }
       if (!grip && h.grip && h.ball) { h.ball = false; throwSnow(H.p, h.fast.clone().multiplyScalar(1.5).add(P.v)); }
-      if (!grip && h.grip) { shop.release(i, h.vel); if (P.guns[i]?.k === BOMB) { const v = h.fast.clone().multiplyScalar(1.35).add(P.v); if (h.fast.length() < 1.6) dropGun(i, v); else { P.guns[i] = null; throwBomb(P, H.p, v); } } }
-      trigger(i, trig, !h.trig); if (b(4) && !h.btnA) reload(i); if (b(5) && !h.btnB) dropGun(i); touchThings(H.p, 0.35);
+      if (!grip && h.grip) { shop.release(i, h.vel); if (P.guns[i]?.k === BOMB) { const f = h.fast.length() < 2.5 ? slotNear(H.p, (v, x) => !x && v.takes === 'bomb') : -1; if (f >= 0) { stow(i, f); } else { const v = h.fast.clone().multiplyScalar(1.35).add(P.v); if (h.fast.length() < 1.6) dropGun(i, v); else { P.guns[i] = null; throwBomb(P, H.p, v); } } } }
+      trigger(i, trig, !h.trig); if (b(4) && !h.btnA) reload(i); if (b(5) && !h.btnB) dropGun(i); touchThings(H.p, 0.35); if (!i && b(3) && !h.home && state !== 'lobby') { h.home = true; return toLobby(); } h.home = b(3);
+      const sl = P.guns[i] ? slotNear(H.p, (v, x) => !x && v.takes === kindOf(P.guns[i].k)) : slotNear(H.p, (v, x) => !!x); if (sl >= 0 && sl !== h.slot) buzz(i, 0.25, 25); h.slot = sl;
       for (const c of chests) if (!c.open && c.btn.distanceTo(H.p) < 0.17) { openChest(c); buzz(i, 0.9, 90); }
       if (state === 'lobby') { if (H.p.distanceTo(BUTTON) < 0.42) pressStart(); if (Math.hypot(H.p.x - SHOP.buy.x, H.p.z - SHOP.buy.z) < 0.13 && H.p.y - SHOP.buy.y < 0.16 && !shop.heldBy(i)) { if (!h.onBuy) { shop.buy(); buzz(i, 0.8, 80); } h.onBuy = true; } else h.onBuy = false; for (const k of buckets) if (k.p.distanceTo(H.p) < 0.24 && P.color !== k.c) { paintMe(k.c); burst(k.p, 14, k.c, 2.5); snd('splat'); buzz(i, 0.6, 60); } }
     }
@@ -295,6 +323,14 @@ function updateXR(frame, dt) {
   }
   rig.rotation.y = xr.yaw;
 }
+
+function xrPilot(src, yq, dt) { // left stick tilts, right stick turns and climbs; your hands stay free to shoot
+  const h = P.heli, L_ = src[0]?.pad?.axes || [], R_ = src[1]?.pad?.axes || [], dz = v => Math.abs(v || 0) < 0.15 ? 0 : v, turn = -dz(R_[2]) * 1.4 * dt; helis.fly(h, dt, { x: dz(L_[2]), z: -dz(L_[3]), lift: -dz(R_[3]), turn }); if (P.heli !== h) return;
+  if (helis.moved) { xr.yaw += h.yaw - Math.atan2(V(0, 0, 1).applyQuaternion(P.hq).x, V(0, 0, 1).applyQuaternion(P.hq).z); helis.seat(h, P.p); P.p.y += EYE; xr.lean = headL.clone(); helis.moved = false; } else xr.yaw += turn;
+  helis.seat(h, t1).y += EYE; t2.copy(xr.lean).applyAxisAngle(UPV, xr.yaw); rig.position.copy(t1).sub(t2); rig.rotation.y = xr.yaw; toWorld(headL, P.head); P.p.copy(P.head).y -= EYE; P.v.copy(h.v); P.grounded = false; P.airT = 0; P.torso(); xr.prev.copy(rig.position); xr.hist = []; yq.setFromAxisAngle(UPV, xr.yaw);
+  for (const i of [0, 1]) { const H = P.hands[i], q = xr.h[i], s = src[i]; q.touch = false; q.seen = false; xr.pads[i] = s?.pad || null; if (!s) continue; handWorld(s.p, H.p); H.q.copy(yq).multiply(s.q); const b = k => !!s.pad?.buttons[k]?.pressed, trig = (s.pad?.buttons[0]?.value || 0) > 0.55, grip = (s.pad?.buttons[1]?.value || 0) > 0.5; H.fist = grip || !!P.guns[i]; if (grip && !q.grip) vestGrip(i, H.p); if (!grip && q.grip && P.guns[i]?.k === BOMB) { P.guns[i] = null; throwBomb(P, H.p, h.v.clone().add(V(0, -1, -5).applyQuaternion(H.q))); } trigger(i, trig, !q.trig); if (b(4) && !q.btnA) reload(i); const out = b(5) && !q.btnB; q.trig = trig; q.grip = grip; q.btnA = b(4); q.btnB = b(5); if (out) { helis.exit(); xr.fresh = true; xr.face = P.yaw; helis.moved = false; return; } }
+}
+function vestGrip(i, p) { const g = P.guns[i]; if (g) { const f = slotNear(p, (v, x) => !x && v.takes === kindOf(g.k)); if (f >= 0 && g.k !== BOMB) { stow(i, f); return true; } return false; } const f = slotNear(p, (v, x) => !!x); if (f >= 0) { draw_(i, f); return true; } return false; }
 
 /* ---------- bots ---------- */
 const sees = (a, b) => !sweep(t3.copy(a.head), t1.copy(b.head), 0.02, V());
@@ -309,12 +345,19 @@ function botThink(b) {
   if (it) { if (b.want === it) { if (++b.wantN > 30) { b.skip = it; b.wantN = 0; } } else { b.want = it; b.wantN = 0; } it.btn ? go(it.p.x + Math.sin(it.a) * 0.8, it.p.z + Math.cos(it.a) * 0.8) : go(it.p.x, it.p.z); return; }
   if (Math.hypot(b.goal.x - b.p.x, b.goal.z - b.p.z) < 4 || Math.random() < 0.03) { const foe = pick(chars.filter(c => c.alive && c !== b)); if (foe) go(foe.p.x + rnd(-12, 12), foe.p.z + rnd(-12, 12)); const l = Math.hypot(b.goal.x, b.goal.z); if (l > 150) b.goal.multiplyScalar(150 / l); }
 }
+function moveBot(b, wx, wz, sp, ty, dt, climb) { // shared running, falling and wall climbing
+  let dy = ty - b.yaw; dy = Math.atan2(Math.sin(dy), Math.cos(dy)); b.yaw += dy * Math.min(1, dt * 8);
+  const k = Math.min(1, dt * (b.grounded ? 9 : 2.5)); b.v.x += (wx * sp - b.v.x) * k; b.v.z += (wz * sp - b.v.z) * k; b.v.y = Math.max(b.v.y - 14 * dt, -25); b.p.addScaledVector(b.v, dt); const was = b.grounded; b.grounded = false;
+  const n = pushOut(b.p, 0.38, nv); if (n) { const i = b.v.dot(n); if (i < 0) b.v.addScaledVector(n, -i); if (n.y > 0.45) b.grounded = true; else if (climb && n.y > -0.4 && wx * n.x + wz * n.z < -0.25) b.v.y = 4.4; }
+  if (!b.grounded && was && b.v.y < 0) b.p.y -= 0.05;
+}
 function updateBot(b, dt) {
   if (!b.alive) return; let wx = 0, wz = 0, sp = 6.3; b.leg += dt; const lobby = state === 'lobby' || state === 'count' || state === 'title';
   if (lobby || b.jump > 0) { // hanging out in the cabin
-    b.think -= dt; if (b.think < 0) { b.think = rnd(1.5, 5); if (Math.random() < 0.6) b.goal.set(SHIP.x + rnd(-2.2, 2.4), 0, SHIP.z + rnd(-7, 8)); if (Math.random() < 0.35 && b.grounded) b.v.y = 4; b.lookP = Math.random() < 0.6; }
+    b.think -= dt; if (b.think < 0) { b.think = rnd(1.5, 5); if (b.up && b.p.y < HUB.y - 1) b.up = false; if (Math.random() < 0.6) b.up ? b.goal.set(SHIP.x + (b.p.x > SHIP.x ? 1 : -1) * rnd(2.8, 6), 0, SHIP.z + rnd(-8, 12)) : b.goal.set(SHIP.x + rnd(-2.2, 2.4), 0, SHIP.z + rnd(-7, 8)); if (Math.random() < 0.35 && b.grounded) b.v.y = 4; b.lookP = Math.random() < 0.6; }
     sp = 2; if (!lobby) { b.jump -= dt; if (b.jump < 3) { b.goal.set(SHIP.x + (b.p.z > SHIP.z - 8.6 ? 0 : b.i % 3 - 1) * 0.8, 0, b.p.z > SHIP.z - 8.6 && Math.abs(b.p.x) > 1.3 ? SHIP.z - 8 : SHIP.z - 18); sp = 6; } if (b.jump <= 0 && inCabin(b.p)) b.jump = 0.5; if (b.jump < -0 || b.p.z < SHIP.z - 13) b.jump = 0; if (b.jump === 0 || !inCabin(b.p) && b.p.y < SHIP.y - 1) { b.jump = 0; b.air = true; b.chute = false; } if (stateT > 15 && inCabin(b.p)) { b.p.set(SHIP.x, SHIP.y + 0.6, SHIP.z - 13); b.jump = 0; b.air = true; } }
   }
+  if (!lobby && b.p.y > SHIP.y - 0.5 && (stateT > 15 || inHub(b.p))) { b.p.set(SHIP.x + rnd(-1, 1), SHIP.y + 0.4, SHIP.z - 14.5); b.v.set(0, 0, -4); b.jump = 0; b.air = true; b.chute = false; }
   const lobbyish = lobby || b.jump > 0;
   if (b.air && b.p.y < SHIP.y - 0.5 || b.air && !lobbyish && b.p.z < SHIP.z - 14) {
     const dx = b.drop.x - b.p.x, dz = b.drop.z - b.p.z, d = Math.hypot(dx, dz), alt = b.p.y - heightAt(b.p.x, b.p.z); b.chute = alt < 30 + b.i * 2 && alt > 2; const v = Math.min(b.chute ? 10 : 17, d); b.v.x = lerp(b.v.x, dx / (d || 1) * v, Math.min(1, dt * 1.5)); b.v.z = lerp(b.v.z, dz / (d || 1) * v, Math.min(1, dt * 1.5)); b.v.y = b.chute ? lerp(b.v.y, -4.5, Math.min(1, dt * 4)) : Math.max(b.v.y - 9.8 * dt, -24); if (d > 1) b.yaw = Math.atan2(-dx, -dz);
@@ -330,11 +373,8 @@ function updateBot(b, dt) {
       if (b.bombs && D > 7 && D < 20 && b.see > 1 && Math.random() < dt * 0.35) { b.bombs--; const k = Math.sqrt(D * 9.8) * 0.93; throwBomb(b, V(b.head.x + nx * 0.5, b.head.y + 0.25, b.head.z + nz * 0.5), V(nx * k * 0.75 + rnd(-1, 1), k * 0.66, nz * k * 0.75 + rnd(-1, 1))); }
       b.cd -= dt; if (b.see > 0.65 && b.cd <= 0) { const G = GUNS[b.gun]; if (b.ammo <= 0) { b.ammo = G.mag; b.cd = G.reload + 0.4; } else { b.ammo--; b.cd = G.gap * (G.auto ? 1.5 : 1.7) + (G.auto ? Math.random() < 0.12 ? 0.6 : 0 : rnd(0.05, 0.35)); const from = gunPoint(b.hands[1], b.gun, V()), lead = t2.copy(T.p).addScaledVector(T.v, D / G.speed * 0.6); lead.y += 0.2 + 1.5 * 0.5 * (D / G.speed) ** 2; const dir = lead.sub(from).normalize(), e = 0.022 + 0.05 * Math.random(); dir.x += rnd(-e, e); dir.y += rnd(-e, e); dir.z += rnd(-e, e); shoot(b, b.gun, from, dir.normalize(), G.spread); } }
     }
-    let dy = ty - b.yaw; dy = Math.atan2(Math.sin(dy), Math.cos(dy)); b.yaw += dy * Math.min(1, dt * 8);
-    const k = Math.min(1, dt * (b.grounded ? 9 : 2.5)); b.v.x += (wx * sp - b.v.x) * k; b.v.z += (wz * sp - b.v.z) * k; b.v.y = Math.max(b.v.y - 14 * dt, -25); b.p.addScaledVector(b.v, dt); const was = b.grounded; b.grounded = false;
-    const n = pushOut(b.p, 0.38, nv); if (n) { const i = b.v.dot(n); if (i < 0) b.v.addScaledVector(n, -i); if (n.y > 0.45) b.grounded = true; else if (n.y > -0.4 && wx * n.x + wz * n.z < -0.25 && !lobbyish) b.v.y = 4.4; }
+    moveBot(b, wx, wz, sp, ty, dt, !lobbyish && !b.air);
     if (!lobbyish && b.p.y > heightAt(b.p.x, b.p.z) + 25 && !b.grounded) { b.air = true; b.drop = b.goal.clone(); }
-    if (!b.grounded && was && b.v.y < 0) b.p.y -= 0.05;
     if (!lobbyish) for (const i of items) if (!i.wait && i.p.distanceTo(b.p) < 1.35) { const take = () => items.splice(items.indexOf(i), 1); if (i.k === BANANA) useItem(b, i); else if (i.k < 3) { if (b.gun >= 0) continue; take(); b.gun = i.k; b.ammo = GUNS[i.k].mag; } else if (i.k === SHIELD) { if (b.shield) continue; take(); b.shield = { ammo: (i.ammo ?? SHIELD_HP) * 0.6 }; } else { if (b.bombs > 1) continue; take(); b.bombs++; } break; }
     if (!lobbyish && b.want?.btn && !b.want.open && b.want.btn.distanceTo(b.p) < 1.25) openChest(b.want);
   }
@@ -346,21 +386,22 @@ function poseBot(b, dt) {
   b.head.set(b.p.x - s * f, b.p.y + hb, b.p.z - c * f); b.hq.setFromEuler(eu.set(dive ? -0.4 : b.pitch + Math.sin(time * 1.3 + b.i) * 0.05, b.yaw + (sp < 0.5 ? Math.sin(time * 0.7 + b.i * 2) * 0.3 : 0), 0, 'YXZ'));
   for (const i of [0, 1]) {
     const h = b.hands[i], sg = i ? 1 : -1, ph = b.ph + (i ? 0 : Math.PI), gun = !b.air && (i ? b.gun >= 0 : !!b.shield); h.fist = gun || b.chute; let x = sg * 0.33, y = -0.82, z = -0.2, rx = 0, rz = 0;
-    if (b.chute) { x = sg * 0.24; y = 0.3; z = -0.05; rx = 1.4; } else if (dive) { x = sg * 0.72; y = 0.02; z = -0.12; rx = 0.2; } else if (gun) { x = i ? 0.27 : -0.2; y = i ? -0.28 : -0.42; z = -0.46; rx = b.pitch; } else if (!b.grounded) { y = -0.15 + Math.sin(ph) * 0.3; z = -0.42; rx = 1; } else { y = -hb - 0.34 + Math.max(0, Math.sin(ph)) * 0.32 * run; z = -0.22 - Math.cos(ph) * 0.34 * run; rz = sg * -0.15; if (b.lookP && sp < 0.4 && i && (state === 'lobby' || state === 'count')) { y = 0.12; x = 0.42 + Math.sin(time * 9) * 0.1; z = -0.2; rx = 1.4; } }
+    if (b.chute) { x = sg * 0.24; y = 0.3; z = -0.05; rx = 1.4; } else if (dive) { x = sg * 0.72; y = 0.02; z = -0.12; rx = 0.2; } else if (gun) { x = i ? 0.27 : -0.2; y = i ? -0.28 : -0.42; z = -0.46; rx = b.pitch; } else if (!b.grounded) { y = -0.15 + Math.sin(ph) * 0.3; z = -0.42; rx = 1; } else { y = -hb - 0.34 + Math.max(0, Math.sin(ph)) * 0.32 * run; z = -0.22 - Math.cos(ph) * 0.34 * run; rz = sg * -0.15; if (b.lookP && sp < 0.4 && i && (state === 'lobby' || state === 'count' || state === 'title')) { y = 0.12; x = 0.42 + Math.sin(time * 9) * 0.1; z = -0.2; rx = 1.4; } }
     t1.set(b.head.x + x * c + z * s, b.head.y + y, b.head.z - x * s + z * c); if (h.p.distanceTo(t1) > 1.2 || gun || b.air) h.p.copy(t1); else h.p.lerp(t1, Math.min(1, dt * 20)); h.q.setFromEuler(eu.set(rx, b.yaw, rz, 'YXZ'));
   }
 }
 
 /* ---------- draw everybody and everything ---------- */
-const mw = new THREE.Matrix4(), m2 = new THREE.Matrix4(), FLIP = new THREE.Matrix4().makeScale(-1, 1, 1), mx = new THREE.Matrix4(), one = V(1, 1, 1), qa = new THREE.Quaternion(), qb = new THREE.Quaternion(), colr = new THREE.Color();
+const mw = new THREE.Matrix4(), m2 = new THREE.Matrix4(), m3 = new THREE.Matrix4(), FLIP = new THREE.Matrix4().makeScale(-1, 1, 1), mx = new THREE.Matrix4(), one = V(1, 1, 1), qa = new THREE.Quaternion(), qb = new THREE.Quaternion(), colr = new THREE.Color();
 const inFist = h => t3.set(0, 0.02, -0.03).applyQuaternion(h.q).add(h.p);
+const poseMe = () => ({ head: P.head, hq: P.hq, yaw: P.yaw, noHead: !(state === 'title' || flat.third && !renderer.xr.isPresenting), lean: P.leanT ?? (!renderer.xr.isPresenting && flat.third && !P.chute ? P.airT > 0.9 && !P.grounded ? 1 : 0.35 : 0) }); P.torso = () => torsoMatrix(poseMe(), P.T);
 function draw() {
   const cnt = itemMesh.map(() => 0), put = (k, p, q, s = 1) => { const m = itemMesh[k]; if (cnt[k] < m.instanceMatrix.count) m.setMatrixAt(cnt[k]++, mx.compose(p, q, t2.set(s, s, s))); };
   near4.begin(); far12.begin(); let ch = 0, ic = 0, rg = 0, sh = 0; const wn = WEAR.map(() => 0), dress = (k, m, col) => { const w = wearMesh[k]; if (wn[k] < w.instanceMatrix.count) { w.setMatrixAt(wn[k], m); w.setColorAt(wn[k]++, colr.set(col)); } }; const third = state === 'title' || flat.third && !renderer.xr.isPresenting;
   const rank = bots.filter(b => b.alive || b.frozen > 0).sort((a, b) => a.p.distanceToSquared(camPos) - b.p.distanceToSquared(camPos)), hi = new Set([P, ...rank.slice(0, 3).filter(b => b.p.distanceTo(camPos) < 14)]);
   for (const c of chars) {
-    const vis = c.alive || c.frozen > 0; if (!vis) continue; const fly = c.airT > 0.9 && c === P && !c.grounded;
-    (hi.has(c) ? near4 : far12).set({ fur: c.color, cloth: c.cloth, head: c.head, hq: c.hq, yaw: c.yaw, lean: c === P ? c.leanT ?? (third && !P.chute ? fly ? 1 : 0.35 : 0.08) : c.lean, hands: c.hands, noHead: c === P && !third }, c === P && inCabin(P.p) ? MIRROR : null);
+    const vis = c.alive || c.frozen > 0; if (!vis) continue;
+    (hi.has(c) ? near4 : far12).set({ fur: c.it ? Math.sin(time * 9 + c.i) > 0 ? 0xff5a14 : 0xff8a2a : c.color, cloth: c.cloth, head: c.head, hq: c.hq, yaw: c.yaw, lean: c.lean, hands: c.hands, ...(c === P ? poseMe() : {}) }, c === P && inCabin(P.p) ? MIRROR : null);
     const on = c === P ? [shop.save.hat, shop.save.face] : c.wearing; mw.compose(c.head, c.hq, one); for (const k of on) if (k >= 0) { if (c !== P || third) dress(k, mw, c.cloth); if (c === P && inCabin(P.p)) dress(k, m2.copy(mw).premultiply(MIRROR).multiply(FLIP), c.cloth); }
     if (!c.air && sh < TOTAL) { t1.copy(c.p).y -= 3; if (c.alive && sweep(c.p, t1, 0.03, t3)) { const f = 0.62 * clamp(1.5 - (c.p.y - t3.y) * 0.45, 0, 1); shadeMesh.setMatrixAt(sh++, mx.compose(t3.setY(t3.y - 0.015), qa.setFromUnitVectors(UPV, normal(t3, nv)), t2.set(f, f, f))); } }
     if (c.chute) { chuteMesh.setMatrixAt(ch, mx.compose(c.head, qa.setFromEuler(eu.set(c.bot ? 0.1 : 0, c.yaw, Math.sin(time * 2 + c.i) * 0.06, 'YXZ')), one)); chuteMesh.setColorAt(ch++, colr.set(c.cloth)); }
@@ -368,10 +409,12 @@ function draw() {
     if (c.bot && c.gun >= 0 && !c.air) put(c.gun, c.hands[1].p, c.hands[1].q); if (c.bot && c.shield && !c.air) put(SHIELD, c.hands[0].p, c.hands[0].q);
   }
   near4.flush(); far12.flush();
+  const clip = (T, i, k) => { const v = VEST[i], m = itemMesh[k]; if (cnt[k] < m.instanceMatrix.count) m.setMatrixAt(cnt[k]++, mw.compose(v.at, qb.setFromEuler(eu.set(...v.rot)), t2.setScalar(v.size)).premultiply(T)); };
+  if (P.alive) { P.torso(); P.vest.forEach((g, i) => { if (g) clip(P.T, i, g.k); }); } for (const b of bots) if (b.alive && b.bombs && b.p.distanceToSquared(camPos) < 900) { torsoMatrix(b, m3); clip(m3, 2, BOMB); if (b.bombs > 1) clip(m3, 4, BOMB); }
   if (P.alive && !P.chute) if (renderer.xr.isPresenting) for (const i of [0, 1]) { if (P.guns[i]) put(P.guns[i].k, P.guns[i].k === BOMB ? inFist(P.hands[i]) : P.hands[i].p, P.hands[i].q); } else { if (P.guns[P.act]) put(P.guns[P.act].k, P.guns[P.act].k === BOMB ? inFist(P.hands[1]) : P.hands[1].p, P.hands[1].q); if (P.guns[P.act]?.k !== SHIELD && P.guns[P.act ^ 1]?.k === SHIELD) put(SHIELD, P.hands[0].p, P.hands[0].q); }
   for (const it of items) { if (it.p.distanceToSquared(camPos) > 8100) continue; qa.setFromAxisAngle(UPV, it.a + time * 1.2); t1.copy(it.p); if (!it.v) { t1.y += 0.24 + Math.sin(time * 2 + it.a) * 0.05; if (rg < 160) { ringMesh.setMatrixAt(rg, mx.makeTranslation(it.p.x, it.p.y - 0.17, it.p.z)); ringMesh.setColorAt(rg++, RINGC[it.k]); } } put(it.k, t1, qa, it.k < 3 ? 1.15 : it.k === BANANA ? 1.3 : it.k === BOMB ? 1.3 : 0.85); }
   for (const c of chests) { if (c.p.distanceToSquared(camPos) > 14400) continue; qa.setFromAxisAngle(UPV, c.a); itemMesh[CHEST_K].setColorAt(cnt[CHEST_K], colr.set(c.open ? 0x2fd36a : Math.sin(time * 4) > 0 ? 0xff3b2a : 0xb81f12)); put(CHEST_K, c.p, qa); const e = 1 - (1 - c.lid) ** 3; put(LID, t1.copy(CHEST.hinge).applyAxisAngle(UPV, c.a).add(c.p), qb.setFromEuler(eu.set(-1.85 * e, c.a, 0, 'YXZ'))); }
-  if (camPos.y > 100) for (const i of shop.items) { mw.compose(i.p, i.q, one).multiply(m2.makeTranslation(0, -WEAR[i.k].y, -0.045)); dress(i.k, mw, 0xe8503a); }
+  if (camPos.distanceToSquared(SHIP) < 1600) for (const i of shop.items) { mw.compose(i.p, i.q, one).multiply(m2.makeTranslation(0, -WEAR[i.k].y, -0.045)); dress(i.k, mw, 0xe8503a); }
   wearMesh.forEach((m, k) => { m.count = wn[k]; m.instanceMatrix.needsUpdate = m.instanceColor.needsUpdate = true; });
   const fin = (m, n) => { m.count = n; m.instanceMatrix.needsUpdate = true; if (m.instanceColor) m.instanceColor.needsUpdate = true; }; fin(chuteMesh, ch); fin(iceMesh, ic); fin(ringMesh, rg); fin(shadeMesh, sh);
   let n = 0; for (const s of shots) if (s.k === BOMB) put(BOMB, s.p, qa.setFromEuler(eu.set(time * 9, time * 6, 0))); else if (n < 238) { const l = s.v.length(); ballMesh.setMatrixAt(n++, mx.compose(s.p, qa.setFromUnitVectors(UPV, t1.copy(s.v).divideScalar(l || 1)), t2.set(s.r, s.r * (s.k < 0 ? 1 : 3 + l * 0.05), s.r))); }
@@ -395,18 +438,18 @@ function drawMap(g, x, y, s) {
 const clock = () => state !== 'play' ? '' : (zone.shrink ? 'Storm closing ' : zone.ph >= PHASES.length ? '' : 'Storm moves in ') + Math.max(0, Math.ceil(zone.t)) + 's';
 const shieldLeft = () => Math.max(0, ...P.guns.map(g => g?.k === SHIELD ? g.ammo / SHIELD_HP : 0));
 function drawWrist() {
-  const g = wrist.g; g.clearRect(0, 0, 320, 400); g.fillStyle = '#10294a'; g.beginPath(); g.roundRect(0, 0, 320, 400, 26); g.fill(); drawMap(g, 12, 12, 296);
+  const g = wrist.g; g.clearRect(0, 0, 320, 400); g.fillStyle = '#10294a'; g.beginPath(); g.roundRect(0, 0, 320, 400, 26); g.fill(); const I = modes.info(); if (I) { g.fillStyle = '#ffd23c'; g.textAlign = 'center'; g.font = '66px ' + FONT; g.fillText(I[0], 160, 110, 290); g.fillStyle = '#fff'; g.font = '27px ' + FONT; g.fillText(I[1], 160, 170, 290); g.font = '44px ' + FONT; g.fillText(I[2], 160, 240, 290); g.font = '21px ' + FONT; g.fillStyle = '#c4d2e6'; g.fillText('Click left stick: lobby', 160, 345, 290); wrist.t.needsUpdate = true; return; } drawMap(g, 12, 12, 296);
   const bar = (y, v, c) => { g.fillStyle = '#ffffff30'; g.beginPath(); g.roundRect(12, y, 180, 18, 9); g.fill(); g.fillStyle = c; g.beginPath(); g.roundRect(12, y, Math.max(1, 180 * clamp(v, 0, 1)), 18, 9); g.fill(); }; bar(320, P.hp / 100, '#ff8a3c'); bar(345, shieldLeft(), '#58b8ff');
   g.fillStyle = '#fff'; g.font = '34px ' + FONT; g.textAlign = 'right'; g.fillText(alive() + ' left', 308, 350); g.textAlign = 'left'; g.font = '19px ' + FONT; g.fillText(clock() || shop.save.coins + ' coins', 12, 388); g.textAlign = 'right'; g.fillText(P.guns.map(x => x ? x.k < 3 ? x.ammo : x.k === BOMB ? 'bomb' : 'shield' : '-').join(' | '), 308, 388); wrist.t.needsUpdate = true;
 }
 function drawMsg() { $('msg').textContent = msg.text; $('sub').textContent = msg.sub; $('banner').classList.toggle('on', msg.t > 0); const g = banner.g; g.clearRect(0, 0, 1024, 256); g.textAlign = 'center'; g.lineJoin = 'round'; const f = (s, y, px) => { g.font = px + 'px ' + FONT; const w = g.measureText(s).width; if (w > 990) g.font = px * 990 / w + 'px ' + FONT; g.strokeStyle = '#10294a'; g.lineWidth = px * 0.22; g.strokeText(s, 512, y); g.fillStyle = '#fff'; g.fillText(s, 512, y); }; f(msg.text, 110, 92); f(msg.sub, 190, 42); banner.t.needsUpdate = true; }
 function drawBoards() {
   let g = board.g; g.fillStyle = '#f7f3e6'; g.fillRect(0, 0, 512, 620); g.fillStyle = '#c23c28'; g.fillRect(0, 0, 512, 92); g.fillStyle = '#fff'; g.textAlign = 'left'; g.font = '50px ' + FONT; g.fillText('How to play', 28, 64);
-  const L = [['Move and climb', 'Push and pull with your hands'], ['Arms too short or long?', 'Left stick up or down, in here only'], ['Hold grip in the air', 'Parachute opens. Let go: it closes'], ['Chests', 'Press the red button on the front'], ['Grip near loot, trigger', 'Pick it up, shoot'], ['Bombs and shields', 'Let go to throw. Hold up to block'], ['A / X   and   B / Y', 'Reload   and   drop']]; L.forEach(([a, b], i) => { g.fillStyle = '#10294a'; g.font = '30px ' + FONT; g.fillText(a, 28, 138 + i * 70); g.fillStyle = '#44597a'; g.font = '600 24px Arial, sans-serif'; g.fillText(b, 28, 168 + i * 70); }); board.t.needsUpdate = true;
+  const L = [['Move and climb', 'Push and pull with your hands'], ['Arms too short or long?', 'Left stick up or down, in here only'], ['Hold grip in the air', 'Parachute opens. Let go: it closes'], ['Chests', 'Press the red button on the front'], ['Grip near loot, trigger', 'Pick it up, shoot'], ['Your vest', 'Grip at hip, chest or back: store, take'], ['A / X   and   B / Y', 'Reload   and   drop']]; L.forEach(([a, b], i) => { g.fillStyle = '#10294a'; g.font = '30px ' + FONT; g.fillText(a, 28, 138 + i * 70); g.fillStyle = '#44597a'; g.font = '600 24px Arial, sans-serif'; g.fillText(b, 28, 168 + i * 70); }); board.t.needsUpdate = true;
   g = chart.g; g.fillStyle = '#10294a'; g.fillRect(0, 0, 512, 620); g.fillStyle = '#fff'; g.textAlign = 'left'; g.font = '46px ' + FONT; g.fillText('Pick a landing spot', 28, 62); g.drawImage(map, 16, 96, 480, 480); g.textAlign = 'center'; g.font = '21px ' + FONT; for (const s of SITES) { const x = clamp(16 + (s.x / 400 + 0.5) * 480, 80, 432), y = 96 + (s.z / 400 + 0.5) * 480; g.lineWidth = 6; g.lineJoin = 'round'; g.strokeStyle = '#10294a'; g.strokeText(s.name, x, y); g.fillText(s.name, x, y); } chart.t.needsUpdate = true;
 }
 let signS = ''; function drawSign() { const s = state === 'count' ? 'Doors open in ' + Math.ceil(doorT) : state === 'play' ? 'JUMP!' : 'Hit the red button to drop'; if (s === signS) return; signS = s; const g = sign.g; g.fillStyle = state === 'play' ? '#1f8a4c' : '#10294a'; g.fillRect(0, 0, 1024, 300); g.fillStyle = '#ffd23c'; g.textAlign = 'center'; g.font = '84px ' + FONT; g.fillText(s, 512, 180); sign.t.needsUpdate = true; }
-drawBoards(); document.fonts?.load('40px "Lilita One"').then(() => { signS = ''; drawBoards(); shop.redraw(); }).catch(() => {});
+drawBoards(); document.fonts?.load('40px "Lilita One"').then(() => { signS = ''; drawBoards(); shop.redraw(); modes.draw(); }).catch(() => {});
 let hudT = 0; const txt = (id, s) => { const e = $(id); if (e.textContent !== String(s)) e.textContent = s; };
 function hud(dt) {
   if (msg.t > 0) { msg.t -= dt; if (msg.t <= 0) $('banner').classList.remove('on'); } for (const f of feed) f.t -= dt; feed = feed.filter(f => f.t > 0); drawSign();
@@ -416,9 +459,9 @@ function hud(dt) {
     t1.set(0, 0.12, -1.7).applyQuaternion(P.hq).add(P.head); if (banner.m.position.distanceTo(t1) > 3) banner.m.position.copy(t1); banner.m.position.lerp(t1, Math.min(1, dt * 7)).add(t2.copy(P.v).multiplyScalar(dt)); banner.m.lookAt(P.head);
   }
   hudT -= dt; if (hudT > 0) return; hudT = X ? 0.25 : 0.08; if (X) { drawWrist(); return; }
-  drawMap(mm, 0, 0, 320); txt('left', alive()); txt('kills', P.kills); txt('coins', shop.save.coins); txt('clock', clock()); $('hp').style.width = clamp(P.hp, 0, 100) + '%'; $('sh').style.width = clamp(shieldLeft(), 0, 1) * 100 + '%'; txt('hpn', Math.ceil(P.hp));
+  const I = modes.info(); $('map').style.visibility = I ? 'hidden' : ''; if (!I) drawMap(mm, 0, 0, 320); txt('left', I ? I[0] : alive() + ' left'); txt('kills', I ? I[1] : P.kills + ' frozen by you'); txt('coins', shop.save.coins); txt('clock', I ? I[2] : clock()); $('home').hidden = state === 'lobby'; for (let i = 0; i < VEST.length; i++) { const v = P.vest[i], e = $('v' + i); e.hidden = !v; if (v) txt('v' + i, i + 3 + ' ' + nameOf(v.k)); } $('hp').style.width = clamp(P.hp, 0, 100) + '%'; $('sh').style.width = clamp(shieldLeft(), 0, 1) * 100 + '%'; txt('hpn', Math.ceil(P.hp));
   const g = P.guns[P.act], o = P.guns[P.act ^ 1]; txt('gun', g ? nameOf(g.k) : 'Snowballs'); txt('ammo', g ? g.k > 2 ? '' : P.load[P.act] > 0 ? 'Reloading' : g.ammo + ' / ' + GUNS[g.k].mag : ''); txt('other', o ? 'Q: ' + nameOf(o.k) : ''); txt('feed', feed.map(f => f.s).join('\n'));
-  let h = ''; const aim = aimed(); if (P.alive && !P.grounded && P.airT > 0.9) h = P.chute ? 'Parachute open. Let go to close it' : touch ? 'Hold CHUTE for parachute' : 'Hold SHIFT for parachute'; else if (aim) h = (touch ? 'USE  ' : 'E  ') + aim[1]; else if (state === 'play' && Math.hypot(P.p.x - zone.x, P.p.z - zone.z) > zone.r) h = 'You are in the blizzard. Get inside the circle!'; txt('hint', h);
+  let h = ''; const aim = aimed(); if (P.heli) h = touch ? 'JUMP up, CHUTE down, USE to get out' : 'Space up, Shift down, E to get out'; else if (state === 'play' && P.alive && !P.grounded && P.airT > 0.9) h = P.chute ? 'Parachute open. Let go to close it' : touch ? 'Hold CHUTE for parachute' : 'Hold SHIFT for parachute'; else if (aim) h = (touch ? 'USE  ' : 'E  ') + aim[1]; else if (state === 'play' && Math.hypot(P.p.x - zone.x, P.p.z - zone.z) > zone.r) h = 'You are in the blizzard. Get inside the circle!'; txt('hint', h);
   $('hitm').style.opacity = P.hitT > 0 ? 1 : 0; $('hurt').style.opacity = clamp(P.hurt * 0.8 + (P.hp < 30 && P.alive ? 0.35 : 0) + (state === 'end' && !P.alive ? 0.7 : 0), 0, 1);
 }
 
@@ -444,11 +487,11 @@ function step(dt, frame) {
   stepItems(dt);
   if (state === 'title') heroPose(dt);
   else {
-    if (X) updateXR(frame, dt); else if (P.alive) updateFlat(dt); for (const b of bots) updateBot(b, dt); shop.step(dt, P.hands); stepShots(dt); stepZone(dt);
+    if (X) updateXR(frame, dt); else if (P.alive) updateFlat(dt); modes.step(dt, { hub: state === 'lobby' && P.p.y > HUB.y }); if (!arcade()) for (const b of bots) updateBot(b, dt); if (state === 'play' || state === 'end') { const h = P.heli, c = h && h.p.clone(); helis.step(dt); if (h && P.heli === h) { c.subVectors(h.p, c); for (const v of [P.p, P.head, P.hands[0].p, P.hands[1].p]) v.add(c); if (X) { rig.position.add(c); xr.prev.add(c); } } } helis.show(!arcade()); shop.step(dt, P.hands); stepShots(dt); stepZone(dt);
     if (state === 'count') { const a = Math.ceil(doorT); doorT -= dt; if (Math.ceil(doorT) !== a) snd('beep'); if (doorT <= 0) openDoor(); }
     if (state === 'play' && stateT > 25 && world.floorPrim.on) { world.floorPrim.on = world.floor.visible = false; if (inCabin(P.p)) say('TIME TO GO!', X ? 'Hold GRIP to open your parachute' : 'Hold SHIFT to open your parachute', 4); }
-    if (state === 'play' && stateT > 40 && P.alive && P.p.y > SHIP.y - 2) { P.p.set(SHIP.x, SHIP.y - 4, SHIP.z - 16); P.v.set(0, 0, 0); if (X) xr.fresh = true; }
-    if (state !== 'play' && state !== 'end' && P.p.y < SHIP.y - 6) spawnP();
+    if (state === 'play' && stateT > 40 && P.alive && indoors(P.p)) { P.p.set(SHIP.x, SHIP.y - 4, SHIP.z - 16); P.v.set(0, 0, 0); if (X) xr.fresh = true; }
+    if ((state === 'lobby' || state === 'count') && P.p.y < SHIP.y - 6) spawnP();
     if (state === 'end') { if (place === 1 && Math.random() < dt * 14) burst(t1.copy(P.head).add(V(rnd(-3, 3), 2, rnd(-3, 3))).clone(), 8, pick(CLOTH), 3); if (stateT > 7) toLobby(); }
   }
   for (const c of chars) if (c.frozen > 0) { c.frozen -= dt; if (c.frozen <= 0 && c.bot) burst(c.p, 16, 0x9fe3ff, 4, 0.12); }
@@ -461,12 +504,14 @@ function step(dt, frame) {
   // scenery
   for (const [i, p] of world.props.entries()) p.rotation.z += dt * 16 * (i ? 1 : -1); world.sky.position.copy(camPos).setY(0); world.sky.material.uniforms.uT.value = time;
   world.cloudAt.forEach((c, i) => { c.z += dt * 5; if (c.z > SHIP.z + 260) c.z -= 520; world.clouds.setMatrixAt(i, mx.compose(c, qa.setFromAxisAngle(UPV, i), t2.set(1, 1, 1).multiplyScalar(0.8 + (i % 4) * 0.3))); }); world.clouds.instanceMatrix.needsUpdate = true;
-  storm.visible = zone.r > 0 && state !== 'title'; storm.position.set(zone.x || 0, 60, zone.z || 0); storm.scale.set(zone.r || 1, 1, zone.r || 1); storm.material.uniforms.t.value = time; storm.material.uniforms.r.value = zone.r || 1;
-  const o = state !== 'title' && camPos.y < 95 && Math.hypot(camPos.x - zone.x, camPos.z - zone.z) > zone.r ? 1 : 0; inStorm += (o - inStorm) * Math.min(1, dt * 3); scene.fog.color.lerpColors(fogC[0], fogC[1], inStorm); scene.fog.near = lerp(130, 2, inStorm); scene.fog.far = lerp(720, 55, inStorm); world.sky.material.uniforms.uS.value = inStorm;
-  const w = snow.material.uniforms; w.o.value.copy(camPos); w.w.value.x += dt * (1 + inStorm * 16); w.w.value.y -= dt * (2.2 + inStorm * 3); w.w.value.z += dt * (0.6 + inStorm * 7); w.s.value = 1 + inStorm; snow.visible = !inCabin(camPos);
-  if (windGain) windGain.gain.value = state === 'title' ? 0.05 : clamp(P.v.length() * 0.011 + inStorm * 0.3 + 0.015, 0, 0.4) * (inCabin(P.p) ? 0.3 : 1);
+  storm.visible = zone.r > 0 && state !== 'title' && !arcade(); storm.position.set(zone.x || 0, 60, zone.z || 0); storm.scale.set(zone.r || 1, 1, zone.r || 1); storm.material.uniforms.t.value = time; storm.material.uniforms.r.value = zone.r || 1;
+  const o = state !== 'title' && !arcade() && camPos.y < 95 && Math.hypot(camPos.x - zone.x, camPos.z - zone.z) > zone.r ? 1 : 0; inStorm += (o - inStorm) * Math.min(1, dt * 3); scene.fog.color.lerpColors(fogC[0], fogC[1], inStorm); scene.fog.near = lerp(130, 2, inStorm); scene.fog.far = lerp(720, 55, inStorm); world.sky.material.uniforms.uS.value = inStorm;
+  const w = snow.material.uniforms; w.o.value.copy(camPos); w.w.value.x += dt * (1 + inStorm * 16); w.w.value.y -= dt * (2.2 + inStorm * 3); w.w.value.z += dt * (0.6 + inStorm * 7); w.s.value = 1 + inStorm; snow.visible = !indoors(camPos);
+  if (windGain) windGain.gain.value = state === 'title' ? 0.05 : clamp(P.v.length() * 0.011 + inStorm * 0.3 + 0.015, 0, 0.4) * (indoors(P.p) ? 0.3 : 1);
   draw(); hud(dt);
 }
+const modes = new Modes({ scene, P, bots, shop, snd, say, burst, teleport, moveBot, poseBot, toLobby, isXR: () => renderer.xr.isPresenting, setState: s => { state = s; stateT = 0; shots = []; items = []; P.guns = [null, null]; for (const i of shop.items) if (i.hand >= 0) shop.goHome(i); } });
+const helis = new Helis({ scene, P, snd, burst, say, hurt, look, explode: (at, by) => boom({ by: by || null, k: -1 }, at), help: () => renderer.xr.isPresenting ? 'Left stick: fly. Right stick: turn, up and down. B or Y: get out' : touch ? 'Left thumb: fly. JUMP up, CHUTE down, USE to get out' : 'WASD: fly. Space up, Shift down, E to get out' });
 renderer.setAnimationLoop(tick);
 
 /* ---------- input and menus ---------- */
@@ -490,5 +535,5 @@ addEventListener('mousemove', e => { if (touch || state === 'title') return; if 
 const vr = $('vr'), note = $('vrnote');
 (async () => { let ok = false; try { ok = !!navigator.xr && await navigator.xr.isSessionSupported('immersive-vr'); } catch { /* blocked by the page host */ } vr.hidden = !ok; note.hidden = ok; if (self !== top) note.textContent = 'VR cannot start inside this page. Put the game on its own web link and open that in your headset.'; $('play').classList.toggle('second', ok); })();
 vr.onclick = async () => { audioOn(); try { const s = await navigator.xr.requestSession('immersive-vr', { optionalFeatures: ['local-floor'] }); s.addEventListener('end', () => { state = 'title'; document.body.className = touch ? 'touch' : ''; P.guns = [null, null]; resize(); }); await renderer.xr.setSession(s); s.updateTargetFrameRate?.(72)?.catch?.(() => {}); document.body.className = 'playing'; begin(); } catch (e) { note.hidden = false; note.textContent = 'VR could not start: ' + e.message; } };
-window.game = { P, bots, shop, chests, openChest, aimed, use, throwBomb, near4, far12, renderer, scene, keys, look, flat, xr, rig, step, heightAt, sdf, get state() { return state; }, get zone() { return zone; }, get items() { return items; }, get shots() { return shots; }, get stateT() { return stateT; }, pressStart, openDoor, toLobby, say };
+window.game = { P, bots, shop, modes, helis, vestKey, slotNear, vestAt, teleport, chests, openChest, aimed, use, throwBomb, near4, far12, renderer, scene, keys, look, flat, xr, rig, step, heightAt, sdf, get state() { return state; }, get zone() { return zone; }, get items() { return items; }, get shots() { return shots; }, get stateT() { return stateT; }, pressStart, openDoor, toLobby, say };
 $('load').remove();

@@ -12,7 +12,7 @@ const cap = (x, y, z, a, b, r0, r1 = r0) => {
 };
 // Surface nets: turns a distance function into a smooth mesh. paint(x,y,z) -> [skin colour, how much skin 0..1, shade]; the rest is fur
 let Q = 1; // mesh cell scale: bigger = fewer triangles
-function sculpt(f, lo, hi, s, paint) {
+function sculpt(f, lo, hi, s, paint, layer = L.body) {
   s *= Q; lo = lo.map(v => v - s * 1.6); hi = hi.map(v => v + s * 1.6); // spare room, or the skin gets holes at the edges
   const n = [0, 1, 2].map(i => Math.ceil((hi[i] - lo[i]) / s) + 1), at = (i, j, k) => (k * n[1] + j) * n[0] + i, F = new Float32Array(n[0] * n[1] * n[2]);
   for (let k = 0; k < n[2]; k++) for (let j = 0; j < n[1]; j++) for (let i = 0; i < n[0]; i++) F[at(i, j, k)] = f(lo[0] + i * s, lo[1] + j * s, lo[2] + k * s);
@@ -25,7 +25,7 @@ function sculpt(f, lo, hi, s, paint) {
     const px = lo[0] + (i + x / c) * s, py = lo[1] + (j + y / c) * s, pz = lo[2] + (k + z / c) * s, e = s * 0.5;
     const nn = V(f(px + e, py, pz) - f(px - e, py, pz), f(px, py + e, pz) - f(px, py - e, pz), f(px, py, pz + e) - f(px, py, pz - e)).normalize();
     id[at(i, j, k)] = b.p.length / 3; const [hex, skin, sh = 1] = paint(px, py, pz); col.set(hex).lerp(WHITE, 1 - skin);
-    b.p.push(px, py, pz); b.n.push(nn.x, nn.y, nn.z); b.c.push(col.r * sh, col.g * sh, col.b * sh); b.t.push(1 - skin); b.x.push(0, 0, L.body);
+    b.p.push(px, py, pz); b.n.push(nn.x, nn.y, nn.z); b.c.push(col.r * sh, col.g * sh, col.b * sh); b.t.push(1 - skin); b.x.push(0, 0, layer);
   }
   const quad = (a, b_, c, d, flip) => { if (Math.min(a, b_, c, d) < 0) return; flip ? b.i.push(a, c, b_, a, d, c) : b.i.push(a, b_, c, a, c, d); };
   for (let k = 1; k < n[2] - 1; k++) for (let j = 1; j < n[1] - 1; j++) for (let i = 1; i < n[0] - 1; i++) {
@@ -49,6 +49,7 @@ function headModel() {
     d = smin(d, cap(a, y, z, [0, 0.072, -0.137], [0.09, 0.062, -0.112], 0.031, 0.024), 0.035); // brow
     d = smin(d, ell(x, y, z, 0, -0.07, -0.12, 0.105, 0.072, 0.085), 0.045);       // muzzle
     d = smin(d, ell(x, y, z, 0, -0.125, -0.09, 0.075, 0.04, 0.075), 0.04);        // jaw
+    d = smin(d, Math.min(cap(a, y, z, [0.13, -0.045, 0.01], [0.176, -0.105, 0.0], 0.04, 0.012), cap(a, y, z, [0.115, -0.08, 0.01], [0.145, -0.15, -0.005], 0.038, 0.012)), 0.03); // cheek tufts
     d = smin(d, ears(x, y, z), 0.02);
     return d + (z > -0.08 ? fluff(x, y, z) : 0);
   };
@@ -69,24 +70,43 @@ function headModel() {
   }
   return b.build();
 }
-const TAIL = [[0, -0.5, 0.1], [0, -0.55, 0.24], [0, -0.44, 0.38], [0, -0.26, 0.42], [0, -0.13, 0.36], [0, -0.13, 0.27]];
-function torsoModel() { // no legs: a heavy chest tapering to a rounded base
-  const f = (x, y, z) => {
-    const a = Math.abs(x);
-    let d = ell(x, y, z, 0, -0.18, 0.02, 0.215, 0.18, 0.165);
-    d = smin(d, cap(a, y, z, [0, -0.09, 0.035], [0.2, -0.115, 0.02], 0.12, 0.118), 0.08);      // shoulders
-    d = smin(d, ell(a, y, z, 0.082, -0.175, -0.085, 0.098, 0.08, 0.072), 0.045);               // chest
-    d = smin(d, ell(a, y, z, 0.09, -0.16, 0.12, 0.1, 0.13, 0.07), 0.07);                       // back
-    d = smin(d, ell(x, y, z, 0, -0.36, 0.005, 0.18, 0.16, 0.165), 0.09);
-    d = smin(d, ell(x, y, z, 0, -0.49, 0.015, 0.155, 0.125, 0.15), 0.08);
-    d = smin(d, cap(x, y, z, [0, 0.04, 0.0], [0, -0.1, 0.02], 0.09, 0.13), 0.06);
-    for (let i = 0; i < 5; i++) d = smin(d, cap(x, y, z, TAIL[i], TAIL[i + 1], 0.036 - i * 0.002), 0.04);
-    return d + fluff(x, y, z) * 1.4;
-  };
-  return sculpt(f, [-0.34, -0.64, -0.2], [0.34, 0.14, 0.5], 0.022, (x, y, z) => {
-    const m = smin(ell(x, y, 0, 0, -0.36, 0, 0.115, 0.15, 1), ell(Math.abs(x), y, 0, 0.062, -0.18, 0, 0.09, 0.066, 1), 0.04), k = smooth(0.02, -0.02, m) * smooth(-0.03, -0.09, z);
+const TAIL = [[0, -0.49, 0.08], [0, -0.55, 0.22], [0, -0.44, 0.38], [0, -0.26, 0.42], [0, -0.13, 0.36], [0, -0.13, 0.27]];
+// Lean, V-shaped body: broad shoulders, flat chest, narrow waist. No legs.
+const body = (x, y, z) => {
+  const a = Math.abs(x);
+  let d = ell(x, y, z, 0, -0.18, 0.03, 0.175, 0.16, 0.118);
+  d = smin(d, cap(a, y, z, [0, -0.095, 0.035], [0.185, -0.115, 0.028], 0.092, 0.1), 0.07);   // shoulders
+  d = smin(d, ell(a, y, z, 0.075, -0.17, -0.052, 0.08, 0.062, 0.042), 0.035);                 // chest
+  d = smin(d, ell(a, y, z, 0.1, -0.2, 0.07, 0.075, 0.12, 0.06), 0.06);                        // back
+  d = smin(d, ell(x, y, z, 0, -0.35, 0.02, 0.138, 0.14, 0.112), 0.08);
+  d = smin(d, ell(x, y, z, 0, -0.48, 0.025, 0.13, 0.1, 0.12), 0.07);
+  return smin(d, cap(x, y, z, [0, 0.04, 0.02], [0, -0.1, 0.03], 0.076, 0.105), 0.05);
+};
+function torsoModel() {
+  const f = (x, y, z) => { let d = body(x, y, z); for (let i = 0; i < 5; i++) d = smin(d, cap(x, y, z, TAIL[i], TAIL[i + 1], 0.034 - i * 0.002), 0.04); return d + fluff(x, y, z) * 1.4; };
+  return sculpt(f, [-0.32, -0.62, -0.18], [0.32, 0.14, 0.5], 0.022, (x, y, z) => {
+    const m = smin(ell(x, y, 0, 0, -0.36, 0, 0.1, 0.15, 1), ell(Math.abs(x), y, 0, 0.058, -0.17, 0, 0.082, 0.06, 1), 0.04), k = smooth(0.02, -0.02, m) * smooth(-0.01, -0.06, z);
     return [SKIN, k * 0.95, lerp(lerp(0.6, 1.04, smooth(-0.6, 0, y)), 0.92, k)];
   }).build();
+}
+// Tan army vest. Everything you carry clips onto these spots (torso space; fwd = which way the item points).
+export const VEST = [
+  { takes: 'gun', at: V(-0.205, -0.36, 0.0), rot: [-1.5, 0.12, 0], size: 0.62 }, { takes: 'gun', at: V(0.205, -0.36, 0.0), rot: [-1.5, -0.12, 0], size: 0.62 },
+  { takes: 'bomb', at: V(-0.105, -0.3, -0.142), rot: [0, 0, 0], size: 0.72 }, { takes: 'bomb', at: V(0, -0.3, -0.158), rot: [0, 0, 0], size: 0.72 }, { takes: 'bomb', at: V(0.105, -0.3, -0.142), rot: [0, 0, 0], size: 0.72 },
+  { takes: 'shield', at: V(0, -0.24, 0.12), rot: [0, Math.PI, 0], size: 0.62 },
+];
+function vestModel() {
+  const TAN = 0xb7986a, DK = 0x8f7449, BU = 0x3b3a34, arm = (x, y, z) => cap(Math.abs(x), y, z, [0.235, -0.09, 0.03], [0.36, -0.2, 0.03], 0.115), P = (x, y, z) => { const n = Math.abs(((y + 0.02) / 0.05) % 1); return [n < 0.36 && Math.abs(x) < 0.15 && y < -0.13 ? DK : TAN, 1, lerp(0.8, 1.05, smooth(-0.45, 0, y))]; };
+  const b = sculpt((x, y, z) => { const c = (a, b) => -smin(-a, -b, 0.03); return c(c(c(body(x, y, z) - 0.027, -arm(x, y, z)), Math.max(-0.455 - y, y + 0.052 - Math.abs(x) * 0.16)), -ell(x, y, z, 0, 0.03, -0.07, 0.088, 0.13, 0.12)); }, [-0.27, -0.48, -0.16], [0.27, 0.02, 0.2], 0.0125, P, L.cloth);
+  const bx = (x, y, z, a, c, d, col, r = [0, 0, 0], l = L.fabric) => b.add(box, M(x, y, z, a, c, d, ...r), col, 0, 0, l);
+  for (const [x, z] of [[-0.105, -0.122], [0, -0.138], [0.105, -0.122]]) { bx(x, -0.358, z, 0.084, 0.07, 0.05, TAN, [0, x * 1.4, 0]); bx(x, -0.322, z - 0.004, 0.09, 0.012, 0.058, DK, [0, x * 1.4, 0]); } // open bomb pouches
+  for (const s of [-1, 1]) {
+    bx(s * 0.168, -0.36, 0.01, 0.03, 0.14, 0.09, DK, [0, s * 0.1, 0]); // holster pads
+    bx(s * 0.1, -0.215, -0.106, 0.075, 0.07, 0.03, TAN, [0.05, s * 0.32, 0]); bx(s * 0.1, -0.187, -0.111, 0.079, 0.026, 0.034, DK, [0.05, s * 0.32, 0]); bx(s * 0.103, -0.2, -0.13, 0.014, 0.016, 0.006, BU, [0, s * 0.32, 0], L.metal); // chest pouches
+    bx(s * 0.105, -0.075, -0.06, 0.036, 0.034, 0.014, BU, [0.75, s * 0.2, 0], L.metal);
+  }
+  bx(0, -0.215, -0.118, 0.012, 0.13, 0.008, BU, [0.06, 0, 0], L.metal); bx(0, -0.25, 0.155, 0.17, 0.2, 0.025, DK); for (const s of [-1, 1]) bx(s * 0.055, -0.17, 0.172, 0.02, 0.03, 0.02, BU, [0, 0, 0], L.metal);
+  return b.build();
 }
 export const UP = 0.37, LOW = 0.38;
 // Both halves end in the same ball at the elbow, so the joint stays closed at any bend.
@@ -136,13 +156,17 @@ function scarfModel() {
 }
 
 /* ---------- a troop of monkeys drawn with instancing ---------- */
-const PARTS = ['head', 'torso', 'up', 'low', 'handL', 'handR', 'fistL', 'fistR', 'scarf'], DOUBLE = { up: 1, low: 1 };
+const PARTS = ['head', 'torso', 'up', 'low', 'handL', 'handR', 'fistL', 'fistR', 'scarf', 'vest'], DOUBLE = { up: 1, low: 1 };
 const ZERO = new THREE.Matrix4().makeScale(0, 0, 0), DOWN = V(0, -1, 0), ONE = V(1, 1, 1), flipX = new THREE.Matrix4().makeScale(-1, 1, 1);
 const q1 = new THREE.Quaternion(), q2 = new THREE.Quaternion(), e1 = new THREE.Euler(), m1 = new THREE.Matrix4(), a1 = V(), a2 = V(), a3 = V(), a4 = V(), a5 = V();
 const tc = new THREE.Color();
+// Where the chest sits for a pose. In first person it hangs further back and lower, so looking down shows a vest, not the inside of a body.
+export function torsoMatrix(o, out = new THREE.Matrix4()) {
+  const fp = o.noHead; q1.setFromEuler(e1.set(-(o.lean || 0), o.yaw, 0, 'YXZ')); a1.set(0, fp ? -0.2 : -0.15, fp ? 0.15 : 0.045).applyQuaternion(q2.setFromEuler(e1.set(0, o.yaw, 0))).add(o.head); return out.compose(a1, q1, ONE);
+}
 export class Troop {
   constructor(scene, count, detail = 1) { // detail: cell scale, 1 = close-up, 2 = far away
-    this.count = count; Q = detail; const mat = surfaceMaterial(), geo = { head: headModel(), torso: torsoModel(), up: limb(UP, 0.105, 0.098, 0.076, 0.98, 0.86), low: limb(LOW, 0.076, 0.086, 0.05, 0.86, 0.76), scarf: scarfModel() }; Q = Math.min(detail, 1.4); geo.handL = handModel(-1); geo.handR = handModel(1); geo.fistL = fistModel(-1); geo.fistR = fistModel(1); Q = 1;
+    this.count = count; Q = detail; const mat = surfaceMaterial(), geo = { head: headModel(), torso: torsoModel(), up: limb(UP, 0.096, 0.092, 0.07, 0.98, 0.86), low: limb(LOW, 0.07, 0.084, 0.048, 0.86, 0.76), vest: vestModel(), scarf: scarfModel() }; Q = Math.min(detail, 1.4); geo.handL = handModel(-1); geo.handR = handModel(1); geo.fistL = fistModel(-1); geo.fistR = fistModel(1); Q = 1;
     this.mesh = {}; this.tris = 0;
     for (const k of PARTS) { const m = new THREE.InstancedMesh(geo[k], mat, count * (DOUBLE[k] ? 2 : 1)); m.frustumCulled = false; m.instanceMatrix.setUsage(THREE.DynamicDrawUsage); for (let i = 0; i < m.count; i++) { m.setMatrixAt(i, ZERO); m.setColorAt(i, new THREE.Color(1, 1, 1)); } scene.add(m); this.mesh[k] = m; this.tris += geo[k].index.count / 3 * (DOUBLE[k] ? 2 : 1); }
   }
@@ -158,11 +182,10 @@ export class Troop {
       if (mirror) { const r = m.clone().premultiply(mirror).multiply(flipX); const kk = k.endsWith('L') ? k.slice(0, -1) + 'R' : /[a-z]R$/.test(k) ? k.slice(0, -1) + 'L' : k; this.put(kk, mi, DOUBLE[k] ? 1 - side : 0, r); }
     };
     m1.compose(o.head, o.hq, ONE); put('head', 0, m1, !o.noHead);
-    q1.setFromEuler(e1.set(-(o.lean || 0), o.yaw, 0, 'YXZ'));
-    const neck = a1.set(0, -0.15, 0.045).applyQuaternion(q2.setFromEuler(e1.set(0, o.yaw, 0))).add(o.head), T = new THREE.Matrix4().compose(neck, q1, ONE);
-    put('torso', 0, T); put('scarf', 0, T, !o.noHead);
+    const T = torsoMatrix(o);
+    put('torso', 0, T); put('vest', 0, T); put('scarf', 0, T, !o.noHead);
     for (const s of [0, 1]) {
-      const sg = s ? 1 : -1, sh = a2.set(sg * 0.215, -0.115, 0.02).applyMatrix4(T), h = o.hands[s], wrist = a3.set(0, 0.008, 0.07).applyQuaternion(h.q).add(h.p);
+      const sg = s ? 1 : -1, sh = a2.set(sg * 0.205, -0.115, 0.03).applyMatrix4(T), h = o.hands[s], wrist = a3.set(0, 0.008, 0.07).applyQuaternion(h.q).add(h.p);
       const d = a4.subVectors(wrist, sh); let L = d.length(); const k = Math.max(1, L / ((UP + LOW) * 0.985)); d.divideScalar(L || 1);
       const u = UP * k, l = LOW * k, A = clamp((L * L + u * u - l * l) / (2 * L * u), -1, 1), hgt = Math.sqrt(1 - A * A) * u;
       const pole = a5.set(sg * 0.8, -0.35, 0.75).applyQuaternion(q2.setFromEuler(e1.set(0, o.yaw, 0))); pole.addScaledVector(d, -pole.dot(d)).normalize();

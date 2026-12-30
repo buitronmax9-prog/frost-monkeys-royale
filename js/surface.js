@@ -1,6 +1,6 @@
 // Realistic surfaces: every material samples one texture array (normal + brightness) baked by tools/make_textures.py
 import * as THREE from './three.module.min.js';
-export const L = { wood: 0, snow: 1, rock: 2, ice: 3, needles: 4, metal: 5, fabric: 6, bark: 7, fur: 8, skin: 9, concrete: 10, plain: -1, body: -2 };
+export const L = { wood: 0, snow: 1, rock: 2, ice: 3, needles: 4, metal: 5, fabric: 6, bark: 7, fur: 8, skin: 9, concrete: 10, plain: -1, body: -2, cloth: -3 };
 const SIZE = 512, LAYERS = 11, tS = { value: null };
 { // neutral stand-in so the game still runs if the picture fails to load
   const d = new Uint8Array(4 * LAYERS); for (let i = 0; i < LAYERS; i++) d.set([128, 128, 182, 255], i * 4); const t = new THREE.DataArrayTexture(d, 1, 1, LAYERS); t.needsUpdate = true; tS.value = t;
@@ -19,7 +19,7 @@ vec3 tangentNormal(vec3 N,vec2 d,vec2 dx,vec2 dy){vec3 q0=dFdx(-vViewPosition),q
 vec3 surf(float l,vec2 u,vec2 dx,vec2 dy){return textureGrad(tS,vec3(u,l),dx,dy).rgb;}`;
 const SOLID = `{
   vec3 ox=dFdx(vO),oy=dFdy(vO);vec2 u=vT.xy,dx=dFdx(vT.xy),dy=dFdy(vT.xy);float l=floor(vT.z+.5);
-  if(l<-1.5){vec3 a=abs(vON);l=vK>.5?8.:9.;if(a.x>a.y&&a.x>a.z){u=vO.yz;dx=ox.yz;dy=oy.yz;}else if(a.z>a.y){u=vO.yx;dx=ox.yx;dy=oy.yx;}else{u=vO.zx;dx=ox.zx;dy=oy.zx;}}
+  if(l<-1.5){vec3 a=abs(vON);l=l<-2.5?6.:vK>.5?8.:9.;if(a.x>a.y&&a.x>a.z){u=vO.yz;dx=ox.yz;dy=oy.yz;}else if(a.z>a.y){u=vO.yx;dx=ox.yx;dy=oy.yx;}else{u=vO.zx;dx=ox.zx;dy=oy.zx;}}
   if(l>-.5){float s=l<.5?1.:l<1.5?.55:l<2.5?.5:l<3.5?.42:l<4.5?.7:l<5.5?.8:l<6.5?2.6:l<7.5?.9:l<8.5?3.4:l<9.5?4.5:.45;
     vec3 t=surf(l,u*s,dx*s,dy*s);sN=(t.rg*2.-1.)*(l>7.5&&l<8.5?.8:1.);sX=dx;sY=dy;diffuseColor.rgb*=t.b*1.4;
     sG=l<.5?.10:l<1.5?.12:l<2.5?.10:l<3.5?.85:l<4.5?.05:l<5.5?.5:l<6.5?.03:l<7.5?.03:l<8.5?.07:l<9.5?.16:.06;}

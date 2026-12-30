@@ -128,10 +128,12 @@ export function icy(x, z) {
 /* ---------- collision ---------- */
 const GC = 8, GN = 64, MARGIN = 2.2, grid = Array.from({ length: GN * GN }, () => []);
 const gi = v => clamp(Math.floor(v / GC) + GN / 2, 0, GN - 1);
+let arena = null; // while set, props are built into a separate arena at a fixed height
+export function buildArena(y, fn) { arena = { y, prims: [], b: new Builder() }; fn(arena.b); const a = arena; arena = null; for (const p of a.prims) p.on = false; return a; }
 export function addPrim(d, x0, y0, z0, x1, y1, z1) {
   const p = { d, y0: y0 - MARGIN, y1: y1 + MARGIN, x0: x0 - MARGIN, x1: x1 + MARGIN, z0: z0 - MARGIN, z1: z1 + MARGIN, on: true };
   for (let k = gi(p.z0); k <= gi(p.z1); k++) for (let i = gi(p.x0); i <= gi(p.x1); i++) grid[k * GN + i].push(p);
-  return p;
+  if (arena) arena.prims.push(p); return p;
 }
 export function sdf(x, y, z) {
   const h = heightAt(x, z);
@@ -183,7 +185,7 @@ export function sweep(a, b, r, out) {
 
 /* ---------- prop helpers (picture + collider together) ---------- */
 const chunks = new Map(), CH = 60;
-const chunkAt = (x, z) => { const k = Math.floor(x / CH) + ',' + Math.floor(z / CH); if (!chunks.has(k)) chunks.set(k, new Builder()); return chunks.get(k); };
+const chunkAt = (x, z) => { if (arena) return arena.b; const k = Math.floor(x / CH) + ',' + Math.floor(z / CH); if (!chunks.has(k)) chunks.set(k, new Builder()); return chunks.get(k); };
 const G = {
   box: new THREE.BoxGeometry(1, 1, 1), ball: new THREE.SphereGeometry(1, 14, 10), ico: new THREE.IcosahedronGeometry(1, 1),
   cyl: {}, cone: new THREE.ConeGeometry(1, 1, 9),
@@ -235,8 +237,8 @@ export function rock(x, y, z, r, color = 0x7887a0) {
   to.add(G.ico, M(x, y + r * 0.42, z, r * 0.8, r * 0.62, r * 0.8, 0, srand() * 3), SNOW);
   addPrim((a, b, c) => Math.hypot(a - x, b - y, c - z) - r * 0.97, x - r, y - r, z - r, x + r, y + r, z + r);
 }
-const yOf = (x, z) => heightAt(x, z);
-function pine(x, z, h) {
+const yOf = (x, z) => arena ? arena.y : heightAt(x, z);
+export function pine(x, z, h) {
   const y = yOf(x, z) - 0.3, r = h * 0.045 + 0.1;
   C(x, y, z, r, h * 0.8, 0x6b4a3a, { seg: 7 });
   const L = 3, y0 = y + h * 0.28;
@@ -246,7 +248,7 @@ function pine(x, z, h) {
     chunkAt(x, z).add(cylGeo(0.12, 8), M(x, yy + hh * 0.68, z, R * 0.66, hh * 0.72, R * 0.66, 0, srand() * 3), SNOW);
   }
 }
-function igloo(x, z, R, yaw) {
+export function igloo(x, z, R, yaw) {
   const y = yOf(x, z) - 0.1, to = chunkAt(x, z), dome = new THREE.SphereGeometry(1, 18, 8, 0, 6.2832, 0, Math.PI / 2);
   const c = Math.cos(yaw), s = Math.sin(yaw);
   // the door faces local +x; cut those triangles out of the shell
@@ -269,7 +271,7 @@ function igloo(x, z, R, yaw) {
   for (const side of [-1, 1]) { const [px, pz] = P(R + 0.3, side * 1.25); B(px, y + 0.95, pz, 1.5, 2.1, 0.4, 0xc4def4, { ry: yaw }); }
   const [px, pz] = P(R + 0.3, 0); B(px, y + 2.15, pz, 1.6, 0.35, 2.9, 0xe4f1fd, { ry: yaw });
 }
-const crystal = (x, y, z, r, h, col = 0x7fd4f5) => C(x, y, z, r, h, col, { seg: 6, rt: r * 0.82 });
+export const crystal = (x, y, z, r, h, col = 0x7fd4f5) => C(x, y, z, r, h, col, { seg: 6, rt: r * 0.82 });
 
 /* ---------- build the island ---------- */
 export const lootSpots = [], crateSpots = [];
@@ -388,7 +390,7 @@ for (const s of [-1, 1]) {
   for (let i = -2; i <= 2; i++) sb(s * 4.65, 2.1, i * 4.9, 0.36, 2.3, 0.5, dk);
   addPrim(boxDist(sx + s * 4.65, sy + 2.2, sz, 0.05, 1.2, 10, new THREE.Quaternion()), sx + s * 4.7 - 0.1, sy + 1, sz - 10, sx + s * 4.7 + 0.1, sy + 3.4, sz + 10); // window glass
 }
-sb(0, 4.35, 0, 9.6, 0.3, 20.6, dk);                                             // ceiling
+sb(-2.65, 4.35, 0, 4.3, 0.3, 20.6, dk); sb(3.25, 4.35, 0, 3.1, 0.3, 20.6, dk); sb(0.6, 4.35, -2.5, 2.2, 0.3, 15.6, dk); sb(0.6, 4.35, 8.9, 2.2, 0.3, 2.8, dk);                                             // ceiling
 sb(-3.6, 1.95, 10, 2.4, 4.6, 0.3, wood); sb(3.6, 1.95, 10, 2.4, 4.6, 0.3, wood); sb(0, 3.9, 10, 5, 0.8, 0.3, wood); // front wall around the mirror
 for (const s of [-1, 1]) sb(s * 2.45, 1.75, 9.9, 0.16, 3.7, 0.3, brass); sb(0, 3.5, 9.9, 5, 0.16, 0.3, brass);
 sb(0, 1.8, 14.3, 5.6, 4.6, 0.2, 0x8fb6d8); sb(0, -0.12, 12.2, 5, 0.22, 4.2, 0xa9713f, { col: false }); for (const s of [-1, 1]) sb(s * 2.7, 1.8, 12.2, 0.2, 4.6, 4.2, 0x7da5c9); sb(0, 4.1, 12.2, 5.6, 0.2, 4.2, 0x6c93b8);
@@ -400,10 +402,28 @@ sb(-3, 2.3, 7, 3, 0.2, 5, dk); sb(3.4, 0.45, 5.4, 1.5, 1.1, 1.5, 0x3fa7d6); sb(3
 for (const z of [-4.5, -2.5, 1.2, 3]) { shipB.add(cylGeo(1, 8), M(sx, sy + 3.1, sz + z, 0.07, 8.8, 0.07, 0, 0, Math.PI / 2), brass); addPrim(boxDist(sx, sy + 3.1, sz + z, 4.4, 0.07, 0.07, new THREE.Quaternion()), sx - 4.4, sy + 3, sz + z - 0.1, sx + 4.4, sy + 3.2, sz + z + 0.1); }
 // envelope with painted panels, fins, engines
 const env = new THREE.SphereGeometry(1, 32, 20); env.rotateX(Math.PI / 2);
-shipB.add(env, M(sx, sy + 14.4, sz, 10.5, 10, 27), (x, y, z) => {
-  const a = Math.floor((Math.atan2(y, x) + Math.PI) / 6.2832 * 16 + 0.01) % 2; return Math.abs(z) > 0.93 ? brass : Math.abs(z) < 0.2 ? 0xf7f3e6 : a ? 0xe8503a : 0xf7f3e6;
-});
-addPrim((x, y, z) => { x = (x - sx) / 10.5; y = (y - sy - 14.4) / 10; z = (z - sz) / 27; const k = Math.hypot(x, y, z), g = Math.hypot(x / 10.5, y / 10, z / 27); return g < 1e-6 ? -10 : k * (k - 1) / g; }, sx - 10.5, sy + 4.4, sz - 27, sx + 10.5, sy + 24.4, sz + 27);
+{ // cut the tunnel hole, then add the balloon's inside
+  const p = env.attributes.position, keep = []; for (let i = 0; i < env.index.count; i += 3) { const t = [0, 1, 2].map(k => env.index.getX(i + k)), av = f => (f(t[0]) + f(t[1]) + f(t[2])) / 3; if (av(k => p.getY(k)) < -0.85 && Math.abs(av(k => p.getX(k)) * 10.5 - 0.6) < 2.4 && Math.abs(av(k => p.getZ(k)) * 27 - 6.4) < 3) continue; keep.push(...t); }
+  env.setIndex(keep); const stripe = (x, y, z) => { const a = Math.floor((Math.atan2(y, x) + Math.PI) / 6.2832 * 16 + 0.01) % 2; return Math.abs(z) > 0.93 ? brass : Math.abs(z) < 0.2 ? 0xf7f3e6 : a ? 0xc9452f : 0xf7f3e6; };
+  shipB.add(env, M(sx, sy + 14.4, sz, 10.5, 10, 27), stripe, 0, 0, L.fabric); const inner = env.clone(), n = inner.attributes.normal; inner.setIndex(keep.map((_, i) => keep[i - i % 3 + [0, 2, 1][i % 3]])); for (let i = 0; i < n.count; i++) n.setXYZ(i, -n.getX(i), -n.getY(i), -n.getZ(i));
+  inner.type = 'SphereGeometry'; shipB.add(inner, M(sx, sy + 14.4, sz, 10.3, 9.8, 26.6), (x, y, z) => stripe(x, y, z) === 0xc9452f ? 0xd98a4e : 0xf7f3e6, 0, 0, L.fabric);
+}
+const HOLE = boxDist(sx + 0.6, sy + 6.6, sz + 6.4, 1.1, 3.4, 1.1, new THREE.Quaternion());
+addPrim((X, Y, Z) => { const x = (X - sx) / 10.4, y = (Y - sy - 14.4) / 9.9, z = (Z - sz) / 26.8, k = Math.hypot(x, y, z), g = Math.hypot(x / 10.4, y / 9.9, z / 26.8), e = g < 1e-6 ? -10 : k * (k - 1) / g; return Math.max(Math.abs(e) - 0.12, -HOLE(X, Y, Z)); }, sx - 10.5, sy + 4.4, sz - 27, sx + 10.5, sy + 24.4, sz + 27);
+/* the lobby, inside the balloon. HUB.y is its floor; the tunnel drops into the cabin */
+export const HUB = { y: sy + 9.5, spawn: V(sx, sy + 10.1, sz + 14), tag: V(sx - 7.6, sy + 9.5, sz - 2.5), up: V(sx + 7.6, sy + 9.5, sz - 2.5), parkour: V(sx + 1.6, sy + 9.5, sz - 17.2), board: V(sx - 2.9, sy + 11.35, sz - 16.4) };
+{
+  const oak = 0x8d6246, hw = z => 10.35 * Math.sqrt(Math.max(0.02, 0.76 - (z / 26.8) ** 2)), slab = (x0, x1, z0, z1) => sb((x0 + x1) / 2, 9.4, (z0 + z1) / 2, x1 - x0, 0.2, z1 - z0, oak);
+  for (let z = -22; z < 22; z += 1) { const w = hw(z + 0.5) + 0.12; for (const [a, b] of z + 1 > 5.3 && z < 7.5 ? [[-w, -0.5], [1.7, w]] : [[-w, w]]) slab(a, b, z, z + 1); } slab(-0.5, 1.7, 5, 5.3); slab(-0.5, 1.7, 7.5, 8);
+  for (const s of [-1, 1]) { sb(0.6 + s * 1.17, 6.9, 6.4, 0.14, 4.9, 2.48, wood); sb(0.6, 6.9, 6.4 + s * 1.17, 2.2, 4.9, 0.14, wood); }                                       // tunnel walls
+  sb(0.6, 2.25, 7.46, 1.5, 4.5, 0.08, wood); for (let y = 0.5; y < 9.6; y += 0.62) { sb(0.6, y, 7.34, 1.5, 0.08, 0.08, brass); if (y > 4.4) sb(0.6, y + 0.3, 5.46, 1.5, 0.08, 0.08, brass); }                              // rungs both sides
+  for (const s of [-1, 1]) { sb(0.6 + s * 1.2, 9.75, 6.4, 0.16, 0.5, 2.56, brass); sb(0.6, 9.75, 6.4 + s * 1.2, 2.5, 0.5, 0.16, brass); }                                        // low rail
+  for (const z of [-19, -10, 0, 10, 19]) { const R = Math.sqrt(1 - (z / 26.6) ** 2); shipB.add(new THREE.TorusGeometry(1, 0.012, 6, 48), M(sx, sy + 14.4, sz + z, 10.28 * R, 9.78 * R, 12), dk); } // hoops
+  for (const s of [-1, 1]) { sb(s * 5.6, 12.4, -10, 7.4, 6, 0.3, oak); } sb(0, 14.4, -10, 3.8, 2, 0.3, oak); for (const s of [-1, 1]) sb(s * 1.98, 11.4, -9.9, 0.2, 4, 0.35, brass); sb(0, 13.45, -9.9, 4.1, 0.2, 0.35, brass); // wall into the parkour room
+  C(sx - 4.4, sy + 9.5, sz + 9, 0.4, 8, dk, T); C(sx + 5, sy + 9.5, sz + 3.2, 0.4, 8, dk, T); for (const [x, z] of [[-4.4, 9], [5, 3.2]]) C(sx + x, sy + 12.6, sz + z, 1.7, 0.25, oak, { to: shipB, seg: 14 });
+  sb(0.2, 15.2, 6, 10.4, 0.22, 0.9, oak, { ry: 0.55 }); for (const z of [0.5, 2, 3.5]) sb(0, 12.6, z - 5, 11, 0.12, 0.12, brass);                                                   // high beam, swing bars
+  for (const [x, z, s, c] of [[-6.6, 12.5, 1.5, 0x3fa7d6], [-6.4, 12.7, 1, 0xf7b733], [6.6, 11, 1.4, 0xe8503a], [-7, 4, 1.2, 0xf7b733], [4.6, 15.6, 1.1, 0x3fa7d6]]) sb(x, 9.5 + s / 2 + (s === 1 ? 1.5 : 0), z, s, s, s, c, { ry: x + z });
+}
 for (const [x, y, a] of [[0, 9, 0], [0, -9, 0], [9, 0, 1], [-9, 0, 1]]) shipB.add(G.box, M(sx + x, sy + 14.4 + y, sz + 22, a ? 8 : 0.4, a ? 0.4 : 8, 7), cloth);
 for (const s of [-1, 1]) { shipB.add(G.ball, M(sx + s * 7.2, sy + 1, sz + 3, 0.9, 0.9, 2), brass); sb(s * 5.9, 1, 3, 2, 0.25, 0.5, dk, { col: false }); for (const z of [-7, 0, 7]) shipB.add(cylGeo(1, 6), M(sx + s * 4.3, sy + 5.2, sz + z, 0.08, 2.2, 0.08), dk); }
 // paint buckets (touch to change fur colour) and the jump button
