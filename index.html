@@ -1,0 +1,69 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Frost Monkeys Royale</title>
+<meta name="claude:search" content="A playable 3D battle royale game with arm-swinging monkeys on a snowy island. Players spawn in an airship, jump out, hold grip for a parachute, grab freeze guns and outlast 15 computer monkeys while a blizzard closes in. Runs on a computer, phone or VR headset. In the style of Gorilla Tag fan games.">
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Lilita+One&family=Nunito:wght@700;800&display=swap">
+<style>
+:root{color-scheme:light;--navy:#10294a;--red:#c23c28;--gold:#ffd23c}
+*{box-sizing:border-box}
+html,body{margin:0;height:100%;overflow:hidden;background:#8fbbe6;color:#fff;font:800 16px/1.4 Nunito,system-ui,sans-serif;user-select:none;-webkit-user-select:none}
+#stage,#stage canvas{position:fixed;inset:0;touch-action:none}
+h1,#msg,button,.big{font-family:"Lilita One","Arial Black",sans-serif;font-weight:400}
+#title{position:fixed;inset:0;display:flex;flex-direction:column;justify-content:center;align-items:flex-start;gap:18px;padding:5vw;pointer-events:none}
+#title>*{pointer-events:auto;max-width:440px}
+h1{margin:0;font-size:clamp(46px,7.6vw,104px);line-height:.9;color:#fff;-webkit-text-stroke:.14em var(--navy);paint-order:stroke fill}
+#title p{margin:0;font-size:18px;text-shadow:0 1px 6px #10294a,0 0 3px #10294a,0 0 12px #10294a}
+.go{display:flex;flex-wrap:wrap;gap:12px}
+button{border:0;border-radius:16px;min-height:56px;padding:10px 28px;font-size:25px;color:#fff;background:var(--red);box-shadow:0 5px 0 #7d2114;cursor:pointer}
+button:active{transform:translateY(4px);box-shadow:0 1px 0 #7d2114}button:focus-visible{outline:4px solid var(--gold);outline-offset:3px}
+button.second{background:var(--navy);box-shadow:0 5px 0 #071529}
+[hidden]{display:none!important}
+#keys{background:var(--navy);border-radius:16px;padding:14px 18px;font-size:15px;display:grid;grid-template-columns:auto 1fr;gap:4px 16px}
+#keys b{color:var(--gold)}#vrnote,#fan{font-size:14px!important}
+#load{position:fixed;inset:0;display:grid;place-items:center;background:var(--navy);font:32px "Lilita One","Arial Black",sans-serif;z-index:9}
+#hud{display:none;position:fixed;inset:0;pointer-events:none;text-shadow:0 2px 0 #10294acc,0 0 5px #10294a99}
+.playing #hud{display:block}.playing #title{display:none}
+#map{position:absolute;top:14px;right:14px;width:clamp(110px,19vw,180px);border-radius:14px;border:3px solid #fff}
+#info{position:absolute;top:calc(clamp(110px,19vw,180px) + 22px);right:14px;text-align:right}.big{font-size:26px}
+#feed{position:absolute;top:14px;left:16px;white-space:pre-line;font-size:15px}
+#life{position:absolute;left:16px;bottom:18px;width:min(280px,42vw)}
+.bar{height:18px;border-radius:9px;background:#10294a99;overflow:hidden;margin-top:6px}.bar i{display:block;height:100%;border-radius:9px;background:#ff8a3c}#sh{background:#58b8ff!important}
+#arm{position:absolute;right:16px;bottom:16px;text-align:right}
+#banner{position:absolute;top:17%;left:0;right:0;text-align:center;opacity:0;transition:opacity .25s;padding:0 12px}#banner.on{opacity:1}
+#msg{font-size:clamp(30px,6vw,64px);line-height:1;-webkit-text-stroke:.14em var(--navy);paint-order:stroke fill;text-shadow:none}#sub{font-size:18px;margin-top:8px}
+#hint{position:absolute;left:0;right:0;top:62%;text-align:center;font-size:19px}
+#dot,#hitm{position:absolute;left:50%;top:50%;translate:-50% -50%}#dot{width:7px;height:7px;border-radius:50%;background:#fff;box-shadow:0 0 0 2px #10294a}
+#hitm{width:26px;height:26px;opacity:0;background:linear-gradient(45deg,transparent 46%,#fff 46% 54%,transparent 54%),linear-gradient(-45deg,transparent 46%,#fff 46% 54%,transparent 54%)}
+#hurt{position:absolute;inset:0;opacity:0;box-shadow:inset 0 0 130px 40px #9fe3ff}
+#pad{display:none}.touch #pad{display:block}.touch #arm{bottom:auto;top:58px;left:16px;right:auto;text-align:left}.touch #keys{display:none}
+#pad button{position:absolute;pointer-events:auto;min-height:62px;min-width:62px;padding:6px 10px;border-radius:31px;font-size:15px;background:#10294ab0;box-shadow:none;touch-action:none}
+@media(max-width:700px),(orientation:portrait){#title{justify-content:flex-end;padding:20px;gap:12px}#keys{font-size:14px}}
+@media(max-width:600px){.touch #banner{top:32%}.touch #life{width:31vw}.touch #hint{top:56%;padding:0 20px}}
+@media(max-height:560px){#keys{display:none}}
+</style>
+</head>
+<body>
+<div id="stage"></div>
+<div id="title">
+  <h1>Frost Monkeys Royale</h1>
+  <p>Jump from the airship. Grab a freeze gun. Be the last monkey out of 16.</p>
+  <div class="go"><button id="vr" hidden>Enter VR</button><button id="play">Play on this screen</button></div>
+  <div id="keys"><b>WASD, mouse</b><span>Move, look</span><b>Space</b><span>Jump, hold against walls to climb</span><b>Hold Shift</b><span>Parachute, let go to close</span><b>Click, right click</b><span>Shoot, aim</span><b>E, Q, R, V</b><span>Use, swap, reload, see your monkey</span></div>
+  <p id="vrnote">For VR, open the game in your headset's browser and an Enter VR button appears here.</p>
+  <p id="fan">Fan-made. Not affiliated with Gorilla Tag or Penguin Paradise.</p>
+</div>
+<div id="hud">
+  <div id="hurt"></div><div id="feed"></div><canvas id="map"></canvas>
+  <div id="info"><div class="big"><span id="left"></span> left</div><div><span id="kills"></span> frozen by you</div><div id="clock"></div></div>
+  <div id="banner"><div id="msg"></div><div id="sub"></div></div><div id="hint"></div><div id="dot"></div><div id="hitm"></div>
+  <div id="life"><span class="big" id="hpn"></span> warmth<div class="bar"><i id="hp"></i></div><div class="bar"><i id="sh"></i></div></div>
+  <div id="arm"><div class="big" id="gun"></div><div id="ammo"></div><div id="other"></div></div>
+  <div id="pad"><button data-k="fire" style="right:18px;bottom:96px;min-width:84px;min-height:84px;border-radius:42px">Fire</button><button data-k="Space" style="right:18px;bottom:22px">Jump</button><button data-k="chute" style="right:94px;bottom:22px">Chute</button><button data-k="KeyE" style="right:116px;bottom:98px">Use</button><button data-k="swap" style="right:176px;bottom:22px">Swap</button></div>
+</div>
+<div id="load">Building the island...</div>
+<script type="module" src="./js/main.js"></script>
+</body>
+</html>
